@@ -85,32 +85,89 @@ TEST_F(WeatherTest, AboutEveryOtherSummerEndsInDrought) {
   EXPECT_FALSE(weather::drought(seed, dateOf(30))); // autumn
 }
 
+TEST_F(WeatherTest, LakesSinkOverTheFirstDayAndFillOverTheLast) {
+  uint32_t seed = 1;
+  while (!weather::droughtIn(seed, 1))
+    ++seed;
+  EXPECT_LT(weather::droughtLevel(seed, dateOf(20, 0.1f)), 0.01f);
+  EXPECT_NEAR(weather::droughtLevel(seed, dateOf(20, 12.0f)), 0.5f, 0.01f);
+  EXPECT_FLOAT_EQ(weather::droughtLevel(seed, dateOf(25)), 1.0f);
+  EXPECT_NEAR(weather::droughtLevel(seed, dateOf(29, 12.0f)), 0.5f, 0.01f);
+  EXPECT_FLOAT_EQ(weather::droughtLevel(seed, dateOf(30)), 0.0f);
+  // The edge goes first, the deepest shallows last, deep water never.
+  EXPECT_TRUE(weather::driesOut(255, 0.01f));
+  EXPECT_FALSE(weather::driesOut(1, 0.9f));
+  EXPECT_TRUE(weather::driesOut(1, 1.0f));
+  EXPECT_FALSE(weather::driesOut(0, 1.0f));
+  EXPECT_FALSE(weather::driesOut(255, 0.0f));
+}
+
+TEST_F(WeatherTest, HeatAndBlizzardsMoveTheThermometerExceptWhereSheltered) {
+  using weather::celsiusShift;
+  uint32_t seed = 1;
+  while (weather::droughtIn(seed, 1))
+    ++seed;
+  Calendar cal;
+  toEvent(cal, seed, 1); // a heatwave
+  EXPECT_NEAR(celsiusShift(seed, cal, Biome::FOREST), 0.0f, 0.01f) << "it fades in";
+  cal.ticks += 4 * kMinute;
+  EXPECT_FLOAT_EQ(celsiusShift(seed, cal, Biome::FOREST), 10.0f);
+  EXPECT_FLOAT_EQ(celsiusShift(seed, cal, Biome::COASTAL), 10.0f);
+  EXPECT_FLOAT_EQ(celsiusShift(seed, cal, Biome::MOUNTAIN), 2.5f);
+  toEvent(cal, seed, 3); // a blizzard
+  cal.ticks += 4 * kMinute;
+  EXPECT_FLOAT_EQ(celsiusShift(seed, cal, Biome::FOREST), -12.0f);
+  EXPECT_FLOAT_EQ(celsiusShift(seed, cal, Biome::MOUNTAIN), -12.0f);
+  EXPECT_FLOAT_EQ(celsiusShift(seed, cal, Biome::COASTAL), -3.0f);
+  while (!weather::droughtIn(seed, 1))
+    ++seed;
+  cal.setDay(25, 12.0f);
+  if (!weather::at(seed, cal).active()) {
+    EXPECT_FLOAT_EQ(celsiusShift(seed, cal, Biome::FOREST), 4.0f);
+  }
+}
+
 // --- What the season does to an entrance ------------------------------------
 
-TEST_F(WeatherTest, SnowAndMeltShutHatchesAndVentsOnly) {
+TEST_F(WeatherTest, SnowAndStormsShutHatchesAndVentsOnly) {
   ::Run run(3); // its first hatch stands in winter's snow
   const Climate &climate = run.overworld().climate();
   Entrance cold{EntranceType::HATCH, 0, 0};
   cold.temperature = 0.0f;
   Entrance low{EntranceType::VENT, 0, 0};
   low.byWater = true;
-  auto shut = [&](const Entrance &e, int day) {
-    return entrances::shutBy(e, climate, dateOf(day), false);
+  auto shut = [&](const Entrance &e, int day, float flood = 0.0f) {
+    return entrances::shutBy(e, climate, dateOf(day), 0.0f, flood);
   };
   EXPECT_EQ(shut(cold, 60), Shut::SNOW);
   EXPECT_EQ(shut(cold, 20), Shut::NO); // midsummer
   EXPECT_EQ(shut(low, 60), Shut::NO);
-  EXPECT_EQ(shut(low, 70), Shut::FLOOD); // the first day of spring
-  EXPECT_EQ(shut(low, 79), Shut::FLOOD);
-  EXPECT_EQ(shut(low, 80), Shut::NO);
-  EXPECT_EQ(shut(low, 0), Shut::NO); // the run starts after the melt
+  EXPECT_EQ(shut(low, 72), Shut::NO) << "spring alone does not flood";
+  EXPECT_EQ(shut(low, 72, 0.4f), Shut::NO);
+  EXPECT_EQ(shut(low, 72, 1.0f), Shut::FLOOD);
+  EXPECT_EQ(shut(low, 42, 1.0f), Shut::FLOOD);
+  low.byWater = false; // high ground
+  EXPECT_EQ(shut(low, 42, 1.0f), Shut::NO);
+  low.byWater = true;
   cold.ground = Biome::WETLAND; // never holds snow
   EXPECT_EQ(shut(cold, 60), Shut::NO);
   for (EntranceType t : {EntranceType::LIFT, EntranceType::SINKHOLE}) {
     cold.type = low.type = t;
     cold.ground = Biome::MOUNTAIN;
     EXPECT_EQ(shut(cold, 60), Shut::NO);
-    EXPECT_EQ(shut(low, 70), Shut::NO);
+    EXPECT_EQ(shut(low, 42, 1.0f), Shut::NO);
+  }
+}
+
+TEST_F(WeatherTest, OnlyStormsRaiseTheFloodAndItDrainsWithThem) {
+  Calendar cal;
+  for (int season = 0; season < 4; ++season) {
+    toEvent(cal, 5, season);
+    EXPECT_LT(weather::floodLevel(5, cal), 0.01f) << "it rises, not appears";
+    cal.ticks += 4 * kMinute;
+    EXPECT_FLOAT_EQ(weather::floodLevel(5, cal), season % 2 == 0 ? 1.0f : 0.0f);
+    cal.ticks += 10 * kMinute; // past the longest storm
+    EXPECT_FLOAT_EQ(weather::floodLevel(5, cal), 0.0f);
   }
 }
 

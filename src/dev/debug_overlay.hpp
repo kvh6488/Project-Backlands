@@ -90,7 +90,7 @@ private:
   void generateMap(Maze &maze, const RenderSettings &settings);
   // One pixel per coarse cell, sampled at its centre tile. The samples are
   // cached per island; only the colouring is redone when the date moves.
-  void generateIslandMap(const Overworld &world, double yearDay);
+  void generateIslandMap(const Overworld &world, const Calendar &cal);
 
   // Scoped ImGui theme, so the panel's look does not bleed into any other
   // ImGui window added later.
@@ -117,5 +117,6 @@ private:
   int m_islandView = 0; // 0 = biomes and snow, 1 = height, 2 = degrees C
   std::vector<TileSample> m_islandSamples;
   uint32_t m_islandSamplesSeed = 0;
+  float m_islandMapShift = 0.0f; // and the weather's degrees then
   double m_islandMapYearDay = -1.0; // the date the map was coloured for
 };

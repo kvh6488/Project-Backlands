@@ -52,6 +52,7 @@ inline constexpr Color rain = pal::grey[8];
 inline constexpr Color lightning = pal::grey[11];
 inline constexpr Color blizzardVeil = pal::grey[10];
 inline constexpr Color flake = pal::grey[11];
+inline constexpr Color flakeShade = pal::grey[8];
 inline constexpr Color heat = pal::yellow[11];
 
 }  // namespace theme

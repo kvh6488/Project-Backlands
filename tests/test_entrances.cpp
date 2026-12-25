@@ -390,22 +390,20 @@ TEST_F(EntranceTest, APushGivesFourTimesInTenAndElseJamsForTheSeason) {
 
 // --- Landmarks --------------------------------------------------------------
 
-TEST_F(EntranceTest, EveryEntranceHasALandmarkNearItAndAsManyStandAlone) {
+TEST_F(EntranceTest, HalfTheEntrancesHaveALandmarkAndAsManyStandAlone) {
   for (uint32_t seed : kSeeds) {
     const Overworld &w = worldOf(seed);
     const int n = (int)w.entrances().size();
     std::vector<int> marks(n, 0);
-    int alone = 0, large = 0, largeAlone = 0;
+    int alone = 0;
     for (const Landmark &l : w.landmarks()) {
       if (l.entrance >= 0) {
         ++marks[l.entrance];
-        large += isLarge(l.type);
         const int gap = landmarks::gapBetween(l, w.entrances()[l.entrance]);
         EXPECT_GE(gap, landmarks::kNearGap) << seed;
         EXPECT_LE(gap, landmarks::kFarGap) << seed;
       } else {
         ++alone;
-        largeAlone += isLarge(l.type);
         for (const Entrance &e : w.entrances())
           EXPECT_GE(std::hypot(e.centreX() - l.centreX(), e.centreY() - l.centreY()),
                     landmarks::kEmptySpacing - 1) << seed;
@@ -414,15 +412,19 @@ TEST_F(EntranceTest, EveryEntranceHasALandmarkNearItAndAsManyStandAlone) {
         for (int x = l.x; x < l.x + l.width(); ++x) {
           const Biome b = w.biomeAt(x, y);
           EXPECT_FALSE(isWater(b) || b == Biome::BEACH) << seed;
+          EXPECT_FALSE(b == Biome::MOUNTAIN && !isLarge(l.type)) << seed;
           EXPECT_EQ(w.propAt(x, y), PropType::NONE) << seed;
           EXPECT_EQ(w.isSolid(x, y), l.blocks(x, y)) << seed;
         }
     }
-    for (int i = 0; i < n; ++i)
-      EXPECT_EQ(marks[i], 1) << seed;
-    EXPECT_EQ(alone, n) << seed;
-    EXPECT_NEAR(large, n / 2.0, 0.6) << seed;
-    EXPECT_NEAR(largeAlone, n / 2.0, 0.6) << seed;
+    int marked = 0;
+    for (int i = 0; i < n; ++i) {
+      EXPECT_LE(marks[i], 1) << seed;
+      marked += marks[i];
+    }
+    EXPECT_GE(marked, n / 2) << seed;
+    EXPECT_LE(marked, (n + 1) / 2) << seed;
+    EXPECT_EQ(alone, marked) << seed;
   }
 }
 

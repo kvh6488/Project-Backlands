@@ -6,7 +6,6 @@
 #include "core/debug_log.hpp"
 #include "render/theme.hpp"
 #include "render/view_bounds.hpp"
-#include "render/weather_renderer.hpp"
 #include <cmath>
 
 OverworldState::OverworldState(Run &run, UIManager &uiManager,
@@ -383,8 +382,8 @@ void OverworldState::render(const InputState &in) {
   Rectangle dest = {0.0f, 0.0f, m_canvas.width * scale, m_canvas.height * scale};
   DrawTexturePro(m_screenTarget.texture, src, dest, {0.0f, 0.0f}, 0.0f, WHITE);
 
-  weather::draw(weather::at(m_run.seed, m_run.calendar), m_canvas, m_camera.target,
-                scale, m_totalTime);
+  m_weatherRenderer.draw(m_world, m_run.calendar, m_camera, m_canvas, scale,
+                         m_totalTime);
   drawBlackout(m_player, m_travel);
   m_uiManager.render(m_player, m_world, m_itemRenderer, false, m_totalTime, in);
   m_devPanel.render(m_player, m_world, m_run.calendar, m_renderSettings,

@@ -175,8 +175,12 @@ void DebugOverlay::render(Player &player, Overworld &world, const Calendar &cal,
   const double yearDay = cal.yearDay();
   if (m_islandView != 1 && std::abs(yearDay - m_islandMapYearDay) >= 0.1)
     m_islandMapDirty = true;
+  const float shift = weather::celsiusShift(m_seed, cal, Biome::GRASSLAND);
+  if (m_islandView == 2 && std::abs(shift - m_islandMapShift) >= 1.0f)
+    m_islandMapDirty = true;
   if (m_islandTexture.id == 0 || m_islandMapDirty) {
-    generateIslandMap(world, yearDay);
+    generateIslandMap(world, cal);
+    m_islandMapShift = shift;
     m_islandMapDirty = false;
   }
   panel(scale, [&]() {
@@ -522,10 +526,18 @@ void DebugOverlay::drawTimeSection(const Calendar &cal) {
     while (!weather::droughtIn(m_seed, s2))
       ++s2;
     skipTo(cal, (s2 + 1) * kSeasonTicks - weather::kDroughtDays * Calendar::kTicksPerDay +
-                    Calendar::kTicksPerDay / 2);
+                    Calendar::kTicksPerDay * 5 / 4); // the lakes are down by then
   }
-  if (halfButton("Spring flood"))
-    skipTo(cal, (season / 4 + 1) * 4 * kSeasonTicks + Calendar::kTicksPerDay / 2);
+  if (halfButton("Storm flood")) {
+    // Once the water is up. Storms come in spring and autumn, the even seasons.
+    constexpr int64_t kUp = (weather::kFadeSeconds + 5) * Calendar::kTicksPerSecond;
+    int s2 = season + season % 2;
+    while (weather::eventOf(m_seed, s2).start + kUp <= cal.seasonTicks())
+      s2 += 2;
+    skipTo(cal, weather::eventOf(m_seed, s2).start + kUp);
+  }
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("Floods the entrances marked 'can flood' below");
   ImGui::SameLine();
   ImGui::BeginDisabled(cal.day() >= 10);
   if (halfButton("Day 10 (unlock)", true))
@@ -566,6 +578,8 @@ void DebugOverlay::drawHereSection(Player &player, Overworld &world,
                                         : "");
   statRow("Temperature", "%.1f C  (mean %.1f)", world.celsiusAt(px, py, cal),
           climate.meanCelsius(t0, cal.yearDay()));
+  statRow("  of it, the weather", "%+.1f C",
+          weather::celsiusShift(m_seed, cal, world.biomeAt(px, py)));
   statRow("Height", "%.3f", world.heightAt(px, py));
   statRow("Island under snow", "%.1f %%", 100.0f * climate.landSnowShare(cal.yearDay()));
   // Through OverworldState's own entry point.
@@ -613,7 +627,8 @@ void DebugOverlay::drawEntrancesSection(Player &player, const Overworld &world,
                                    : e.shut == Shut::SNOW ? "snowed in"
                                                           : "flooded");
       else
-        ImGui::TextUnformatted(e.opened ? "open" : e.discovered ? "found" : "not found");
+        ImGui::Text("%s%s", e.opened ? "open" : e.discovered ? "found" : "not found",
+                    e.floodsInStorm() ? ", can flood" : "");
     }
     ImGui::EndTable();
   }
@@ -706,7 +721,8 @@ void DebugOverlay::drawIslandMapSection(Player &player, Overworld &world,
     const TileSample &s = m_islandSamples[cy * n + cx];
     const Climate &climate = world.climate();
     ImGui::SetTooltip("(%d, %d)  %s\n%.1f C%s\nclick to teleport", tx, ty,
-                      biomeId(s.biome), climate.celsius(s.temperature, cal),
+                      biomeId(s.biome), climate.celsius(s.temperature, cal) +
+                          weather::celsiusShift(m_seed, cal, s.biome),
                       climate.snow(s.temperature, s.biome, cal.yearDay()) ? "  snow"
                       : climate.frozen(s.temperature, s.height, s.biome, cal.yearDay()) ? "  ice"
                                                                                        : "");
@@ -746,7 +762,8 @@ void DebugOverlay::drawIslandMapSection(Player &player, Overworld &world,
 
 // Built on the CPU and uploaded once: ~150k pixels as DrawPixel calls into a
 // render texture would be ~150k draw calls.
-void DebugOverlay::generateIslandMap(const Overworld &world, double yearDay) {
+void DebugOverlay::generateIslandMap(const Overworld &world, const Calendar &cal) {
+  const double yearDay = cal.yearDay();
   const Island &island = world.island();
   const Climate &climate = world.climate();
   const int n = island.map().n;
@@ -775,7 +792,8 @@ void DebugOverlay::generateIslandMap(const Overworld &world, double yearDay) {
                 ? theme::ice
                 : OverworldRenderer::biomeColour(s.biome);
       } else if (m_islandView == 2) {
-        const float deg = climate.meanCelsius(s.temperature, yearDay);
+        const float deg = climate.meanCelsius(s.temperature, yearDay) +
+                          weather::celsiusShift(m_seed, cal, s.biome);
         const int band = std::clamp((int)std::floor(deg / 4.0f) + 5, 0, (int)std::size(kHeat) - 1);
         c = isWater(s.biome) ? Fade(kHeat[band], 0.55f) : kHeat[band];
       } else if (s.height < 0.0f) {

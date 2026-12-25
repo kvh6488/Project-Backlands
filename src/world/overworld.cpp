@@ -230,12 +230,12 @@ uint8_t Overworld::driftAt(int x, int y) const {
 }
 
 bool Overworld::dryBedAt(int x, int y) const {
-  if (!m_drought)
+  if (!drought())
     return false;
   x = wrapX(x);
   y = wrapY(y);
   const Chunk &c = chunk(x / kChunk, y / kChunk);
-  return c.shallow[(y % kChunk) * kChunk + (x % kChunk)] != 0;
+  return weather::driesOut(c.shallow[(y % kChunk) * kChunk + (x % kChunk)], m_droughtLevel);
 }
 
 float Overworld::temperatureAt(int x, int y) const {
@@ -246,7 +246,8 @@ float Overworld::temperatureAt(int x, int y) const {
 }
 
 float Overworld::celsiusAt(int x, int y, const Calendar &cal) const {
-  return m_climate.celsius(temperatureAt(x, y), cal);
+  return m_climate.celsius(temperatureAt(x, y), cal) +
+         weather::celsiusShift(m_island.seed(), cal, biomeAt(x, y));
 }
 
 bool Overworld::snowAt(int x, int y, const Calendar &cal) const {
@@ -315,9 +316,10 @@ int Overworld::prefetchAround(int x, int y, int radius, int budget) {
 
 void Overworld::setDate(const Calendar &cal) {
   m_day = cal.day();
-  m_drought = weather::drought(m_island.seed(), cal);
+  m_droughtLevel = weather::droughtLevel(m_island.seed(), cal);
+  m_floodLevel = weather::floodLevel(m_island.seed(), cal);
   for (Entrance &e : m_entrances) {
-    e.shut = entrances::shutBy(e, m_climate, cal, m_drought);
+    e.shut = entrances::shutBy(e, m_climate, cal, m_droughtLevel, m_floodLevel);
     if (e.shut != Shut::NO && e.type == EntranceType::HATCH)
       e.opened = false;
   }

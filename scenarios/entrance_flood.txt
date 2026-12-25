@@ -1,7 +1,7 @@
-# The spring melt has flooded a vent beside a river.
+# An autumn storm has flooded a vent beside a river.
 seed 5
 world overworld
-day 72
+day 42 8
 spawn 1052 2125
 give SCREWDRIVER
 wait 20

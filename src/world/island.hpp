@@ -52,7 +52,8 @@ struct TileSample {
   uint8_t drift = 0;
   // River water's downstream direction (flowStep), 0 for still water and land.
   uint8_t flow = 0;
-  // 1 on a lake's shallows, which a drought dries out.
+  // On a lake's shallows, which a drought dries out: 1 the deepest of them,
+  // 255 at the edge. 0 elsewhere.
   uint8_t shallow = 0;
 };
 

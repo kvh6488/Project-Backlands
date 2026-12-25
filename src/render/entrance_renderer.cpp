@@ -4,6 +4,7 @@
 #include "render/entrance_sprites.hpp"
 #include "render/view_bounds.hpp"
 #include <cmath>
+#include <rlgl.h>
 
 EntranceRenderer::~EntranceRenderer() {
   if (IsWindowReady() && m_sheet.id != 0)
@@ -18,30 +19,41 @@ Rectangle EntranceRenderer::standing(Rectangle src, int x, int bottomY, int w) {
   return grid::standingOn(src, x + w - 1, bottomY, w);
 }
 
+void EntranceRenderer::drawFlood(const Overworld &world, Rectangle src,
+                                 Rectangle dest) const {
+  // Plain blending would thin the canvas's own alpha and darken the pool while
+  // it fades, so alpha gets its own factors: it only ever adds up.
+  rlSetBlendFactorsSeparate(RL_SRC_ALPHA, RL_ONE_MINUS_SRC_ALPHA, RL_ONE,
+                            RL_ONE_MINUS_SRC_ALPHA, RL_FUNC_ADD, RL_FUNC_ADD);
+  BeginBlendMode(BLEND_CUSTOM_SEPARATE);
+  DrawTexturePro(m_sheet, src, dest, {0, 0}, 0.0f, Fade(WHITE, world.floodLevel()));
+  EndBlendMode();
+}
+
 void EntranceRenderer::drawFlat(const Overworld &world, const Camera2D &camera,
                                 bool unlocked) const {
   for (const Entrance &e : world.entrances()) {
     if (e.underwater())
       continue;
-    Rectangle src;
-    int margin = 0; // a pool spreads past the footprint
-    if (e.shut == Shut::FLOOD) {
-      src = e.type == EntranceType::HATCH ? entsprite::kHatchFlooded : entsprite::kVentPool;
-      margin = 1;
-    } else if (e.type == EntranceType::HATCH)
+    int x = e.x, y = e.y;
+    world.nearestImage(camera.target, x, y);
+    Rectangle src{};
+    if (e.type == EntranceType::HATCH)
       src = e.shut == Shut::SNOW ? entsprite::kHatchSnowed
             : e.opened           ? entsprite::kHatchOpen
                                  : entsprite::kHatchShut;
     else if (e.type == EntranceType::SINKHOLE)
       src = unlocked ? entsprite::kSinkholeOpen : entsprite::kSinkholeShut;
-    else
-      continue;
-    int x = e.x, y = e.y;
-    world.nearestImage(camera.target, x, y);
-    DrawTexturePro(m_sheet, src,
-                   grid::destFor(src, (float)(x - margin) * grid::CELL,
-                                 (float)(y - margin) * grid::CELL),
-                   {0, 0}, 0.0f, WHITE);
+    if (src.width > 0)
+      DrawTexturePro(m_sheet, src,
+                     grid::destFor(src, (float)x * grid::CELL, (float)y * grid::CELL),
+                     {0, 0}, 0.0f, WHITE);
+    if (e.floodsInStorm() && e.shut != Shut::SNOW && world.floodLevel() > 0.0f) {
+      src = e.type == EntranceType::HATCH ? entsprite::kHatchFlooded : entsprite::kVentPool;
+      // A pool spreads one tile past the footprint.
+      drawFlood(world, src,
+                grid::destFor(src, (float)(x - 1) * grid::CELL, (float)(y - 1) * grid::CELL));
+    }
   }
 }
 
@@ -126,7 +138,6 @@ void EntranceRenderer::drawQueued(int index, int part) const {
     m_above->nearestImage(m_camera.target, x, y);
     src = part != WHOLE ? entsprite::kLiftMound
           : e.shut == Shut::SNOW  ? entsprite::kVentSnowed
-          : e.shut == Shut::FLOOD ? entsprite::kVentFlooded
           : e.opened              ? entsprite::kVentOpen
                                   : entsprite::kVentShut;
     dest = standing(src, x, y + f.h - 1, f.w);
@@ -150,4 +161,9 @@ void EntranceRenderer::drawQueued(int index, int part) const {
                   index);
   else
     DrawTexturePro(m_sheet, src, dest, {0, 0}, 0.0f, WHITE);
+  if (m_above && part == WHOLE && m_above->floodLevel() > 0.0f) {
+    const Entrance &e = m_above->entrances()[index];
+    if (e.floodsInStorm() && e.shut != Shut::SNOW)
+      drawFlood(*m_above, entsprite::kVentFlooded, dest);
+  }
 }

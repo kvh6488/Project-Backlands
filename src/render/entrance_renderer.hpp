@@ -50,6 +50,8 @@ public:
 
 private:
   enum Part { WHOLE, LIFT_CABIN, LIFT_DOORS };
+  // Floodwater over a sprite, as solid as the flood is high.
+  void drawFlood(const Overworld &world, Rectangle src, Rectangle dest) const;
   void drawLiftDoors(Rectangle frame, Rectangle hole, int index) const;
   // `src` centred on a footprint `w` tiles wide, standing on row `bottomY`.
   static Rectangle standing(Rectangle src, int x, int bottomY, int w);

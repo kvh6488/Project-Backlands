@@ -1,7 +1,7 @@
-# Seed 1: the collapsed shack by a hatch.
-seed 1
+# Seed 5: the collapsed shack by a vent.
+seed 5
 world overworld
-spawn 1230 1706
+spawn 1045 2153
 wait 20
 checkpoint shack
 end

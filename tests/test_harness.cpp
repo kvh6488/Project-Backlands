@@ -328,13 +328,18 @@ TEST(PanelStateTest, SurvivesARoundTripAndSkipsNonsense) {
 
 TEST(WindowStateTest, SurvivesARoundTripAndIgnoresABadFile) {
   const std::string path = testing::TempDir() + "backlands_window_test.ini";
-  WindowState{1600, 900, true, false}.save(path.c_str());
+  WindowState{1600, 900, true, false, -40, 25}.save(path.c_str());
   WindowState back;
   ASSERT_TRUE(back.load(path.c_str()));
   EXPECT_EQ(back.width, 1600);
   EXPECT_EQ(back.height, 900);
   EXPECT_TRUE(back.maximised);
   EXPECT_FALSE(back.fullscreen);
+  EXPECT_EQ(back.x, -40);
+  EXPECT_EQ(back.y, 25);
+  std::ofstream(path) << "1600 900 0 0"; // from before it kept the place
+  ASSERT_TRUE(back.load(path.c_str()));
+  EXPECT_EQ(back.x, WindowState::kUnplaced);
 
   std::ofstream(path) << "1600 banana";
   EXPECT_FALSE(back.load(path.c_str()));

@@ -2,6 +2,7 @@
 #include "core/debug_log.hpp"
 #include "core/rng.hpp"
 #include "world/underworld.hpp"
+#include "world/weather.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -204,14 +205,14 @@ std::vector<Entrance> place(const Island &island) {
 }
 
 Shut shutBy(const Entrance &e, const Climate &climate, const Calendar &cal,
-            bool drought) {
+            float droughtLevel, float floodLevel) {
   if (e.type != EntranceType::HATCH && e.type != EntranceType::VENT)
     return Shut::NO;
   if (e.lakeBed)
-    return drought ? Shut::NO : Shut::FLOOD;
+    return weather::driesOut(e.shallow, droughtLevel) ? Shut::NO : Shut::FLOOD;
   if (climate.snow(e.temperature, e.ground, cal.yearDay()))
     return Shut::SNOW;
-  if (e.byWater && cal.season() == Season::SPRING && cal.dayOfSeason() <= kFloodDays)
+  if (e.floodsInStorm() && floodLevel >= kFloodShuts)
     return Shut::FLOOD;
   return Shut::NO;
 }
@@ -239,14 +240,19 @@ bool exposeOnLakeBed(const Island &island, const std::vector<Entrance> &others,
     bool dry = std::none_of(others.begin(), others.end(), [&](const Entrance &o) {
       return o.distanceTo(x, y) < 2 * kDiscoverReach;
     });
+    uint8_t deepest = 255;
     // One tile of bed around it, two below for whoever climbs out.
     for (int ty = y - 1; ty <= y + f.h + 1 && dry; ++ty)
-      for (int tx = x - 1; tx <= x + f.w && dry; ++tx)
-        dry = island.sample(tx, ty).shallow != 0;
+      for (int tx = x - 1; tx <= x + f.w && dry; ++tx) {
+        const uint8_t shallow = island.sample(tx, ty).shallow;
+        deepest = std::min(deepest, shallow);
+        dry = shallow != 0;
+      }
     if (!dry)
       continue;
     out = stoodOn(island, e);
     out.lakeBed = true;
+    out.shallow = deepest;
     return true;
   }
   return false;

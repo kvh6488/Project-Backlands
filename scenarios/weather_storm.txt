@@ -1,7 +1,7 @@
 # An autumn storm at full strength.
 seed 5
 world overworld
-day 42 3.4
+day 42 8
 wait 90
 checkpoint storm
 end

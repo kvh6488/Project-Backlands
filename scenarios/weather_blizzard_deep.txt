@@ -1,0 +1,8 @@
+# The same blizzard well inside the snow.
+seed 5
+world overworld
+day 64 8
+spawn 2347 1998
+wait 90
+checkpoint deep
+end

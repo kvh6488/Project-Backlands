@@ -7,6 +7,7 @@
 #include "render/draw_queue.hpp"
 #include "render/entrance_renderer.hpp"
 #include "render/landmark_renderer.hpp"
+#include "render/weather_renderer.hpp"
 #include "render/item_renderer.hpp"
 #include "render/overworld_renderer.hpp"
 #include "render/player_renderer.hpp"
@@ -102,6 +103,7 @@ private:
   PlayerRenderer m_playerRenderer;
   EntranceRenderer m_entranceRenderer;
   LandmarkRenderer m_landmarkRenderer;
+  WeatherRenderer m_weatherRenderer;
   StepEffects m_stepEffects;
   DrawQueue m_drawQueue;
   float m_totalTime = 0.0f;

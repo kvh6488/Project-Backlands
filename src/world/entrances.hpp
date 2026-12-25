@@ -32,8 +32,8 @@
 // so the ground above a strip is not used: its nearest permanent room would
 // be up to 23 cells away, against ~5 elsewhere.
 //
-// SEASONS. Snow lying on a hatch or vent buries it, and the spring melt
-// floods the ones on low ground (byWater). A drought can expose one more, on
+// SEASONS. Snow lying on a hatch or vent buries it, and a storm floods the
+// ones on low ground (byWater) while it lasts. A drought can expose one more, on
 // a lake bed (exposeOnLakeBed), which is flooded whenever the lake is there.
 // The ground under each is read once, when it is placed, so asking what the
 // season does to it (shutBy) costs no terrain lookups.
@@ -81,9 +81,14 @@ struct Entrance {
   // The ground it stands on.
   Biome ground = Biome::GRASSLAND;
   float temperature = 1.0f; // base t0, for the snow
-  bool byWater = false;     // the spring melt floods it
+  bool byWater = false;     // a storm floods it
   bool lakeBed = false;     // only out of the water in a drought
+  uint8_t shallow = 0;      // then: the deepest tile of bed it needs dry
 
+  bool floodsInStorm() const {
+    return byWater && !lakeBed &&
+           (type == EntranceType::HATCH || type == EntranceType::VENT);
+  }
   bool canPass() const { return opened && shut == Shut::NO; }
   // At the bottom of a lake: not to be seen, found or walked into.
   bool underwater() const { return lakeBed && shut == Shut::FLOOD; }
@@ -123,8 +128,8 @@ inline constexpr int kNearestMin = 700, kNearestMax = 1000;
 inline constexpr float kCoastalKeep = 0.25f; // coastal ground is less common
 inline constexpr float kLiftReach = 300.0f; // the lift, from the map's middle
 inline constexpr int kDiscoverReach = 5;    // tiles
-inline constexpr int kFloodReach = 8;       // tiles from a lake or river
-inline constexpr int kFloodDays = 10;       // the first ones of spring
+inline constexpr int kFloodReach = 25;      // tiles from water; 1 in 3 are
+inline constexpr float kFloodShuts = 0.5f;  // the weather::floodLevel that does
 inline constexpr int kLakeBedChance = 45;   // percent, per drought
 inline constexpr int kClearance = 2;        // tiles around it kept free of props
 inline constexpr int kClearanceBelow = 6;   // and this many below it
@@ -139,7 +144,7 @@ std::vector<Entrance> place(const Island &island);
 
 // What the season does to it on this date.
 Shut shutBy(const Entrance &e, const Climate &climate, const Calendar &cal,
-            bool drought);
+            float droughtLevel, float floodLevel);
 
 // Rolls whether the drought of season `season` exposes an entrance, and if so
 // sets `out` to a hatch or vent on the dried bed of any lake.

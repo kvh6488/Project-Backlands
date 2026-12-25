@@ -152,7 +152,9 @@ public:
   // are low, and which entrances the season shuts. A hatch that is shut loses
   // the stick propping it. Run::advance calls it every tick.
   void setDate(const Calendar &cal);
-  bool drought() const { return m_drought; }
+  // How high floodwater stands on the entrances it reaches, 0-1.
+  float floodLevel() const { return m_floodLevel; }
+  bool drought() const { return m_droughtLevel > 0.0f; }
 
   // Drops cached chunks more than `radius` chunks (Chebyshev, wrap-aware)
   // from the chunk holding tile (x, y). They regenerate identically on demand.
@@ -212,7 +214,8 @@ private:
   std::vector<Entrance> m_entrances;
   std::vector<Landmark> m_landmarks;
   int m_day = 0;
-  bool m_drought = false;
+  float m_floodLevel = 0.0f;   // weather::floodLevel
+  float m_droughtLevel = 0.0f; // weather::droughtLevel
   int m_chunksAcross;
 
   // A cache: filling it on a const query does not change what the world IS,

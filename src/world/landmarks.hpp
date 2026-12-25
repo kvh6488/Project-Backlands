@@ -8,10 +8,11 @@
 // ============================================================================
 // Landmarks — things worth walking over to (roadmap Phase 6)
 // ============================================================================
-// Every entrance has one 15-30 tiles off: just out of sight of it, so finding
-// the landmark says "search round here". About half are LARGE (ruins, a stone
-// circle) and the rest SMALL (an abandoned camp, a collapsed shack). As
-// many again stand where there is no entrance, spread evenly over the island,
+// Half of the entrances, picked at random, have one 15-30 tiles off: just out of sight of it, so finding
+// the landmark says "search round here". The other half have to be found
+// without. Most landmarks are LARGE (ruins, a stone circle); about 15 % are
+// SMALL (an abandoned camp, a collapsed shack), which never stand on mountain.
+// As many again stand where there is no entrance, spread evenly over the island,
 // so a landmark is a good sign and not a promise.
 //
 // PIECES. A landmark is a list of pieces on fixed tiles - eight stones make a
@@ -81,6 +82,8 @@ namespace landmarks {
 inline constexpr int kNearGap = 15, kFarGap = 30;
 // An empty one keeps this far from every entrance and landmark.
 inline constexpr int kEmptySpacing = 300;
+// The share, in percent, that are small.
+inline constexpr int kSmallShare = 15;
 inline constexpr int kSpawnGap = 20; // and this far from where the run starts
 
 // Tiles between a landmark and an entrance, diagonals counting 1.

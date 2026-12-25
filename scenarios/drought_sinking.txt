@@ -1,0 +1,8 @@
+# The first morning of a drought: the lake is on its way down.
+seed 5
+world overworld
+day 100 10
+spawn 2156 2191
+wait 20
+checkpoint sinking
+end

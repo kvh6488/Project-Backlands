@@ -1,7 +1,7 @@
 # A summer heatwave at full strength.
 seed 5
 world overworld
-day 13 8.6
+day 13 14
 wait 90
 checkpoint heatwave
 end
