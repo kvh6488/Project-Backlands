@@ -6,6 +6,7 @@
 #include "core/grid.hpp"
 #include "render/draw_queue.hpp"
 #include "render/entrance_renderer.hpp"
+#include "render/landmark_renderer.hpp"
 #include "render/item_renderer.hpp"
 #include "render/overworld_renderer.hpp"
 #include "render/player_renderer.hpp"
@@ -33,8 +34,9 @@
 // shader, no radiation):
 //   1. Scene into m_screenTarget: terrain, snow prints, hatches and
 //      sinkholes, then the Y-sorted queue (player, wetland squishes, dropped
-//      items, standing entrances, props).
-//   2. Blit to the window at blitScale, then UIManager, then the DevPanel.
+//      items, standing entrances, landmarks, props).
+//   2. Blit to the window at blitScale, extreme weather over it, then
+//      UIManager, then the DevPanel.
 // ============================================================================
 class OverworldState : public GameState {
 public:
@@ -99,6 +101,7 @@ private:
   ItemRenderer m_itemRenderer;
   PlayerRenderer m_playerRenderer;
   EntranceRenderer m_entranceRenderer;
+  LandmarkRenderer m_landmarkRenderer;
   StepEffects m_stepEffects;
   DrawQueue m_drawQueue;
   float m_totalTime = 0.0f;

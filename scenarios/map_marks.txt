@@ -1,0 +1,28 @@
+# Come down a hatch, craft a map in its room and open it: the way up is marked.
+seed 1
+world overworld
+day 12
+spawn 1236 1733
+give STICK
+give PENCIL
+give PAPER
+wait 5
+press O
+wait 5
+press O
+wait 400
+checkpoint below
+press I
+wait 5
+click 500 180
+wait 5
+click 760 255               # Craft
+wait 5
+press I
+wait 5
+hold S 60
+press 1
+press U                     # draws the map where he stands, and opens it
+wait 5
+checkpoint map
+end

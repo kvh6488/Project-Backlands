@@ -1,0 +1,7 @@
+# Seed 1: the stone circle by a hatch.
+seed 1
+world overworld
+spawn 2088 2789
+wait 20
+checkpoint circle
+end

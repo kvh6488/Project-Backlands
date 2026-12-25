@@ -22,10 +22,18 @@
 // 40 % chance, and a vent must be unscrewed first. If it does not give it is
 // jammed from below until the next season; opening it from above still works.
 // Pushing out does not count as opening it - the lid falls to again behind the
-// player. Seasons (Stage 4) will shut opened ones too.
+// player.
+//
+// SEASONS. Snow or floodwater on a hatch or vent (Entrance::shut) stops it
+// being opened from above at all, and from below it must be pushed even if it
+// had been opened. Snow or water also takes the stick out of a hatch
+// (Overworld::setDate), so afterwards it needs a new one; an unscrewed vent
+// stays unscrewed.
 // ============================================================================
 enum class TryResult {
   LOCKED,            // too early in the run
+  BURIED,            // from above: under snow until the thaw
+  FLOODED,           // from above: under water until it drains
   NEEDS_STICK,
   NEEDS_SCREWDRIVER,
   TOO_TIRED,
@@ -40,6 +48,8 @@ inline constexpr int kPushChance = 40; // percent
 inline TryResult tryFromAbove(Entrance &e, Player &player, bool unlocked) {
   if (!unlocked)
     return TryResult::LOCKED;
+  if (e.shut != Shut::NO)
+    return e.shut == Shut::SNOW ? TryResult::BURIED : TryResult::FLOODED;
   if (e.opened || e.type == EntranceType::LIFT)
     return TryResult::GO_IN;
   if (e.type == EntranceType::VENT) {
@@ -59,7 +69,7 @@ inline TryResult tryFromAbove(Entrance &e, Player &player, bool unlocked) {
 // `season` is Calendar::seasonCount().
 inline TryResult tryFromBelow(Entrance &e, Player &player, int season,
                               std::mt19937 &roll) {
-  if (e.opened || e.type == EntranceType::LIFT)
+  if (e.canPass() || e.type == EntranceType::LIFT)
     return TryResult::GO_IN;
   if (e.jammedSeason == season)
     return TryResult::JAMMED;

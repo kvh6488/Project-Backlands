@@ -71,6 +71,8 @@ TileSample Island::sample(int x, int y) const {
       float sag = 0.06f * std::max(0.0f, std::sqrt(ox * ox + oy * oy) - 0.6f);
       if (out.height < m_map.lakeLevel[lake] - sag) {
         out.biome = m_map.lakeSwamp[lake] ? Biome::SWAMP : Biome::LAKE;
+        out.shallow = out.biome == Biome::LAKE &&
+                      out.height > m_map.lakeLevel[lake] - kDroughtDrop;
         return out;
       }
     }

@@ -36,6 +36,11 @@ FRAMES = {
     "SINKHOLE_OPEN": (112, 16, 48, 48),
     "VENT_SHUT": (0, 48, 16, 32),
     "VENT_OPEN": (16, 48, 16, 32),
+    "HATCH_SNOWED": (160, 16, 32, 32),
+    "VENT_SNOWED": (192, 16, 16, 32),
+    "VENT_FLOODED": (192, 48, 16, 32),
+    "HATCH_FLOODED": (112, 80, 64, 64),
+    "VENT_POOL": (176, 80, 48, 48),
     "LADDER": (0, 80, 16, 36),
     "DUCT": (16, 80, 16, 48),
     "LIFT_MOUND": (32, 80, 80, 80),
@@ -147,6 +152,76 @@ def hatch_open():
         dots(img, [(x + 1, y)], BR[1])
     dots(img, [(22, 5), (23, 5)], BR[6])
     rect(img, 25, 29, 27, 29, BR[0])
+    return img
+
+
+SNOW = ["#a6b7c6", "#bdd5de", "#d9d9da", "#dfe3ed"]  # shade to lit
+WATER = ["#0f2b46", "#1d4a5e", "#2d6a80", "#4c93a8", "#8fc7d2"]
+
+
+def drift(img, cx, cy, rx, ry, seed):
+    """A heap of snow, lit from the top left, with a ragged foot."""
+    for y in range(img.height):
+        for x in range(img.width):
+            dx, dy = (x - cx) / rx, (y - cy) / ry
+            d = math.hypot(dx, dy) + (hash01(x // 2, y // 2, seed) - 0.5) * 0.12
+            if d > 1:
+                continue
+            light = -0.45 * dx - 0.85 * dy + (hash01(x, y, seed) - 0.5) * 0.25
+            dots(img, [(x, y)], SNOW[3 if light > 0.25 else 2 if light > -0.15 else 1 if light > -0.6 else 0])
+
+
+def hatch_snowed():
+    """Only a corner of the kerb shows, so it can still be recognised."""
+    img = hatch_shut()
+    drift(img, 14, 17, 14.5, 12, 1)
+    drift(img, 21, 21, 10.5, 8, 2)
+    return img
+
+
+def vent_snowed():
+    img = vent(False)
+    drift(img, 8, 26, 8.5, 9, 3)
+    drift(img, 8, 3, 7, 3, 4)
+    return img
+
+
+def pool(name):
+    """Meltwater, darker in the middle, with a broken line of light round it."""
+    img = canvas(name)
+    cx, cy = img.width / 2 - 0.5, img.height / 2 - 0.5
+    for y in range(img.height):
+        for x in range(img.width):
+            dx, dy = (x - cx) / cx, (y - cy) / (cy * 0.86)
+            a = math.atan2(dy, dx)
+            d = math.hypot(dx, dy) + 0.06 * math.sin(3 * a + 1) + 0.04 * math.sin(7 * a)
+            if d > 0.96:
+                continue
+            c = WATER[3] if d > 0.88 else WATER[2] if d > 0.6 + 0.1 * hash01(x // 3, y) else WATER[1]
+            if d < 0.85 and y % 7 == 3 and hash01(x // 5, y) < 0.22:
+                c = WATER[3]
+            dots(img, [(x, y)], c)
+    return img
+
+
+def hatch_flooded():
+    """The hatch as a dark shape on the bottom."""
+    img = pool("HATCH_FLOODED")
+    rect(img, 20, 23, 43, 44, WATER[0])
+    rect(img, 22, 25, 41, 42, WATER[1])
+    for y in (30, 34):
+        rect(img, 26, y, 37, y, WATER[0])
+    for y in (27, 38):  # light on the water over it
+        rect(img, 24 + y % 5, y, 31 + y % 5, y, WATER[3])
+    return img
+
+
+def vent_flooded():
+    """Standing in it to the knee."""
+    img = vent(False)
+    rect(img, 0, 25, 15, 31, WATER[1])
+    rect(img, 1, 25, 14, 25, WATER[4])
+    rect(img, 4, 28, 9, 28, WATER[3])
     return img
 
 
@@ -382,6 +457,11 @@ def main():
         "SINKHOLE_OPEN": sinkhole(True),
         "VENT_SHUT": vent(False),
         "VENT_OPEN": vent(True),
+        "HATCH_SNOWED": hatch_snowed(),
+        "VENT_SNOWED": vent_snowed(),
+        "VENT_FLOODED": vent_flooded(),
+        "HATCH_FLOODED": hatch_flooded(),
+        "VENT_POOL": pool("VENT_POOL"),
         "LADDER": ladder(),
         "DUCT": duct(),
         "LIFT_MOUND": lift(args.packs, True),

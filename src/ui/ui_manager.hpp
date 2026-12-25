@@ -10,6 +10,12 @@
 #include <vector>
 #include <unordered_map>
 
+// A way in or out, marked on a map as it is drawn. Maze cells.
+struct MapMark {
+  int x, y;
+  bool wayUp; // false: a sinkhole's landing, which only comes down
+};
+
 struct DrawnMapData {
   int id;
   int centerX;
@@ -164,7 +170,9 @@ public:
   void closeFullscreenMap() { m_showFullscreenMap = false; }
   bool isFullscreenMapOpen() const { return m_showFullscreenMap; }
   int getOpenedMapId() const { return m_openedMapId; }
-  void markMapDrawn(int mapId, Maze& maze, int centerX, int centerY);
+  // Marks that fall outside the map's area are left off it.
+  void markMapDrawn(int mapId, Maze& maze, int centerX, int centerY,
+                    const std::vector<MapMark>& marks = {});
 
 
 

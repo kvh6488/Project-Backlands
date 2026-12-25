@@ -1,3 +1,4 @@
+#include "core/window_state.hpp"
 #include "states/overworld_state.hpp"
 #include "states/entrance_rules.hpp"
 #include "states/maze_state.hpp"
@@ -5,6 +6,7 @@
 #include "core/debug_log.hpp"
 #include "render/theme.hpp"
 #include "render/view_bounds.hpp"
+#include "render/weather_renderer.hpp"
 #include <cmath>
 
 OverworldState::OverworldState(Run &run, UIManager &uiManager,
@@ -24,6 +26,11 @@ OverworldState::OverworldState(Run &run, UIManager &uiManager,
                   entranceId(e.type), e.x, e.y, biomeId(m_world.biomeAt(e.x, e.y)),
                   (int)std::hypot(e.centreX() - m_world.spawnX(),
                                   e.centreY() - m_world.spawnY()));
+  for (const Landmark &l : m_world.landmarks())
+    debuglog::log("LANDMARK", "%-14s at (%d, %d), %s", landmarkId(l.type),
+                  l.centreX(), l.centreY(),
+                  l.entrance < 0 ? "by itself"
+                                 : entranceId(m_world.entrances()[l.entrance].type));
 }
 
 void OverworldState::placePlayer() {
@@ -32,6 +39,7 @@ void OverworldState::placePlayer() {
     tx = m_arrival.x;
     ty = m_arrival.y;
   } else if (m_arrival.at == Arrival::At::ENTRANCE) {
+    m_run.cameUp();
     const Entrance &e = m_world.entrances()[m_arrival.entrance];
     tx = e.arriveX();
     ty = e.arriveY();
@@ -60,6 +68,7 @@ void OverworldState::onEnter() {
   m_renderer.loadTextures();
   m_stepEffects.loadTextures();
   m_entranceRenderer.loadTextures();
+  m_landmarkRenderer.loadTextures();
   placePlayer();
   updateCamera();
   m_screenTarget = LoadRenderTexture(m_canvas.width, m_canvas.height);
@@ -80,12 +89,7 @@ void OverworldState::updateCamera() {
 }
 
 void OverworldState::update(float dt, const InputState &in) {
-  // The run's clock; the debug panel can run it faster or jump it.
-  m_run.advance(m_devPanel.timeScale());
-  if (m_devPanel.triggerSetYearDay()) {
-    m_devPanel.clearSetYearDay();
-    m_run.calendar.setYearDay(m_devPanel.requestedYearDay());
-  }
+  runDevClock(m_run, m_devPanel, false);
 
   if (m_devPanel.triggerSwitchWorld()) {
     m_devPanel.clearSwitchWorld();
@@ -98,7 +102,7 @@ void OverworldState::update(float dt, const InputState &in) {
   }
 
   if (in.toggleFullscreen) {
-    ToggleFullscreen();
+    toggleFullscreen();
   }
 
   if (m_devPanel.triggerNewIsland()) {
@@ -243,7 +247,7 @@ void OverworldState::updateEntrances(const InputState &in) {
   // A vent's grille and a lift's doors are in the front.
   if (e.type != EntranceType::HATCH && m_world.wrapY(py) < e.arriveY())
     return;
-  const bool goesIn = e.opened || e.type == EntranceType::LIFT;
+  const bool goesIn = e.canPass() || e.type == EntranceType::LIFT;
   if (!in.interact) {
     const char *what = e.type == EntranceType::HATCH  ? "the hatch"
                        : e.type == EntranceType::VENT ? "the vent"
@@ -256,6 +260,12 @@ void OverworldState::updateEntrances(const InputState &in) {
   switch (tryFromAbove(e, m_player, unlocked)) {
   case TryResult::LOCKED:
     m_uiManager.say("It won't budge. I've no reason to go down there anyway.");
+    break;
+  case TryResult::BURIED:
+    m_uiManager.say("It's buried under the snow. Not until the thaw.");
+    break;
+  case TryResult::FLOODED:
+    m_uiManager.say("It's under water. I'll have to wait for it to drain.");
     break;
   case TryResult::NEEDS_STICK:
     m_uiManager.say("It's stuck fast. A stick might pry it open.");
@@ -354,6 +364,8 @@ void OverworldState::render(const InputState &in) {
   m_entranceRenderer.setInUse(m_travel.active() ? m_travel.entrance() : -1,
                               m_travel.liftDoors());
   m_entranceRenderer.collect(m_world, m_camera, m_drawQueue);
+  m_landmarkRenderer.setFocus(m_player.getPosition());
+  m_landmarkRenderer.collect(m_world, m_camera, m_drawQueue);
   m_renderer.setFocus(m_player.getPosition());
   m_renderer.collect(m_world, m_camera, m_canvas, m_run.calendar, m_drawQueue);
   m_drawQueue.flush();
@@ -371,6 +383,8 @@ void OverworldState::render(const InputState &in) {
   Rectangle dest = {0.0f, 0.0f, m_canvas.width * scale, m_canvas.height * scale};
   DrawTexturePro(m_screenTarget.texture, src, dest, {0.0f, 0.0f}, 0.0f, WHITE);
 
+  weather::draw(weather::at(m_run.seed, m_run.calendar), m_canvas, m_camera.target,
+                scale, m_totalTime);
   drawBlackout(m_player, m_travel);
   m_uiManager.render(m_player, m_world, m_itemRenderer, false, m_totalTime, in);
   m_devPanel.render(m_player, m_world, m_run.calendar, m_renderSettings,
@@ -396,7 +410,8 @@ void OverworldState::snapshot(Telemetry &out) const {
   out.entryDay = m_run.entryDay;
   out.entrances.clear();
   for (const Entrance &e : m_world.entrances())
-    out.entrances.push_back({entranceId(e.type), e.x, e.y, e.discovered, e.opened});
+    out.entrances.push_back({entranceId(e.type), e.x, e.y, e.discovered, e.opened,
+                             shutId(e.shut)});
 
   const Vector2 topLeft = GetScreenToWorld2D({0.0f, 0.0f}, m_camera);
   const Vector2 bottomRight = GetScreenToWorld2D(m_canvas.size(), m_camera);

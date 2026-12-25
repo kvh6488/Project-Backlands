@@ -3,17 +3,21 @@
 #include "core/dev_panel.hpp"
 #include "core/render_settings.hpp"
 #include "entities/player.hpp"
+#include "dev/panel_state.hpp"
 #include "raylib.h"
 #include "world/maze.hpp"
 #include "world/overworld.hpp"
+#include <algorithm>
 #include <vector>
 
 // ============================================================================
 // DebugOverlay — Development tooling, kept out of the shipping UI
 // ============================================================================
-// A single ImGui window of development instruments: maze statistics, a god-view
-// minimap, lighting and camera tuning, and forced triggers for systems that are
-// otherwise hard to reach (the mushroom trip, the magic book's spawn lottery).
+// A single ImGui window of development instruments. On top, always there: the
+// date and weather, the way to the other world, and a refill. Under that,
+// folding sections, in one order for both worlds - Time, Entrances, Map, Here,
+// then what only one world has - and a section open in one is open in the
+// other. What is open is remembered between runs (dev/panel_state.hpp).
 //
 // Two rules keep it from leaking into the game:
 //
@@ -35,35 +39,43 @@ class DebugOverlay : public DevPanel {
 public:
   void onWindowReady() override;
   void onWindowClosing() override;
-  void toggle() override { m_visible = !m_visible; }
+  void toggle() override {
+    m_visible = !m_visible;
+    remember("panel shown", m_visible);
+  }
   bool wantsMouse() const override;
 
   // Draws the panel. Call last, after all game UI — ImGui must own the final
   // draw of the frame. Regenerates the minimap first when dirty, so it is safe
   // to call inside BeginDrawing but not inside a BeginTextureMode block.
-  void render(Player &player, Maze &maze, RenderSettings &settings,
-              float scale) override;
-  // The surface's panel: the clock and climate readouts, island stats, the
-  // whole-island map, and the regenerate / remove-prop / set-date requests.
-  // Shares the View section.
+  void render(Player &player, Underworld &below, const Overworld &above,
+              const Calendar &cal, RenderSettings &settings, float scale) override;
+  // The surface's panel.
   void render(Player &player, Overworld &world, const Calendar &cal,
               RenderSettings &settings, float scale) override;
 
 private:
   // --- Panel sections ---
+  // Each starts with section(), which draws the folding header and says
+  // whether to go on.
+  bool section(const char *name, bool openAtFirst = false);
+  void drawHeader(const Calendar &cal, const char *otherWorld);
+  void drawTimeSection(const Calendar &cal);
+  void skipTo(const Calendar &cal, int64_t seasonTicks) {
+    m_requestTicks = std::max<int64_t>(0, seasonTicks - cal.seasonTicks());
+  }
   void drawWorldSection(Maze &maze);
   void drawViewSection(RenderSettings &settings);
   void drawLightingSection(RenderSettings &settings);
-  void drawGenerationSection(RenderSettings &settings);
   void drawTripSection(Player &player);
   void drawMagicBookSection(Maze &maze);
-  void drawMinimapSection(Player &player, Maze &maze);
-  void drawCalendarSection(const Calendar &cal);
-  void drawClimateSection(Player &player, Overworld &world, const Calendar &cal);
-  void drawIslandSection(Player &player, Overworld &world);
-  void drawEntrancesSection(Player &player, Overworld &world, const Calendar &cal);
-  // The buttons both worlds have.
-  void drawTravelButtons(const char *otherWorld);
+  void drawMinimapSection(Player &player, Maze &maze, RenderSettings &settings);
+  void drawHereSection(Player &player, Overworld &world, const Calendar &cal);
+  void drawIslandSection(Overworld &world);
+  // `below` null: the surface ends. Otherwise the rooms they come out in.
+  void drawEntrancesSection(Player &player, const Overworld &world,
+                            const Underworld *below);
+  void drawLandmarksSection(Player &player, const Overworld &world);
   void drawIslandMapSection(Player &player, Overworld &world, const Calendar &cal);
   void requestTeleport(int x, int y) {
     m_teleportX = x;
@@ -84,6 +96,15 @@ private:
   // ImGui window added later.
   void pushTheme();
   void popTheme();
+
+  // Keeps a value for the next run.
+  void remember(const char *name, int value) {
+    if (m_state.set(name, value))
+      m_state.save(kStateFile);
+  }
+  static constexpr const char *kStateFile = "debug_panel.ini";
+  PanelState m_state;
+  int m_foldAll = -1; // this frame: 1 opens every section, 0 shuts them
 
   bool m_visible = true;
 

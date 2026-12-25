@@ -43,6 +43,8 @@ Application::Application(const AppConfig &config)
   InitWindow(config.windowW, config.windowH, "Project Backlands");
   SetWindowMinSize(config.windowW, config.windowH);
   if (!m_headless) {
+    if (m_window.load(WindowState::kFile))
+      m_window.apply();
     SetTargetFPS(60);
   }
   // 1.5 Set Window Icon
@@ -84,6 +86,9 @@ Application::~Application() {
     m_currentState->onExit();
   }
   m_devPanel->onWindowClosing();
+  if (!m_headless && m_window.width > 0) {
+    m_window.save(WindowState::kFile);
+  }
   CloseWindow();
 }
 
@@ -101,6 +106,10 @@ int Application::run(const RunConfig &config) {
     // player action, and a scripted scenario must not be able to reach it.
     if (!m_headless && IsKeyPressed(KEY_F1)) {
       m_devPanel->toggle();
+    }
+
+    if (!m_headless) {
+      m_window.track();
     }
 
     InputState in = m_input->sample(tick);

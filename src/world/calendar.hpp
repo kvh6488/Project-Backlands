@@ -18,8 +18,7 @@
 //              year we are, continuous (12.5 = half way through day 12 of
 //              the year). Offset so the run starts in mid-spring, and pushed
 //              on by seasonalDrift - extra season time accrued in the maze
-//              (wilderness §4.3), which only ever grows. Stubbed at 0 until
-//              Phase 6 Stage 6.
+//              (wilderness §4.3), which only ever grows (Run::advance).
 //
 // The year: spring 0-20, summer 20-40, autumn 40-60, winter 60-80. A run
 // begins at yearDay 10 (mid-spring), so Day 10 - the earliest a maze entrance
@@ -87,6 +86,11 @@ struct Calendar {
     return (float)(clockTicks() % kTicksPerDay) / (float)kTicksPerHour;
   }
 
+  // The season clock: ticks since the start of the run's first spring, drift
+  // included. Never wraps.
+  int64_t seasonTicks() const {
+    return clockTicks() + driftTicks + kStartYearDay * kTicksPerDay;
+  }
   // [0, kDaysPerYear), continuous. Double: ticks reach the tens of millions.
   double yearDay() const {
     double days = (double)(clockTicks() + driftTicks) / (double)kTicksPerDay;
@@ -96,8 +100,7 @@ struct Calendar {
   // Seasons since the run's first spring, never wrapping: tells this winter
   // from the next one.
   int seasonCount() const {
-    const double days = (double)(clockTicks() + driftTicks) / (double)kTicksPerDay;
-    return (int)((kStartYearDay + days) / kDaysPerSeason);
+    return (int)(seasonTicks() / (kDaysPerSeason * kTicksPerDay));
   }
   // 1-based, as a player would say it: "day 3 of autumn".
   int dayOfSeason() const { return (int)yearDay() % kDaysPerSeason + 1; }

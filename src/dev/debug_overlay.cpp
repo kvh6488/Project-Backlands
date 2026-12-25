@@ -1,10 +1,13 @@
 #include "dev/debug_overlay.hpp"
 #include "core/palette.hpp"
+#include "core/window_state.hpp"
 #include "imgui.h"
 #include "items/item.hpp"
 #include "render/overworld_renderer.hpp"
 #include "render/theme.hpp"
 #include "rlImGui.h"
+#include "world/underworld.hpp"
+#include "world/weather.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdarg>
@@ -34,6 +37,16 @@ bool wideButton(const char *label) {
   return ImGui::Button(label, ImVec2(-FLT_MIN, 0.0f));
 }
 
+// Two to a row; `last` takes what the first left.
+bool halfButton(const char *label, bool last = false) {
+  const float half =
+      (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+  return ImGui::Button(label, ImVec2(last ? -FLT_MIN : half, 0.0f));
+}
+
+const char *const kSeasonNames[] = {"Spring", "Summer", "Autumn", "Winter"};
+const ImVec4 kAlert(0.95f, 0.75f, 0.35f, 1.0f); // weather, drought, shut
+
 // The tile under the mouse on a map image just drawn (the last ImGui item),
 // with a hover tooltip. True on a left click.
 bool pickTile(ImVec2 mapPos, ImVec2 mapSize, int worldW, int worldH, int &tx,
@@ -49,7 +62,13 @@ bool pickTile(ImVec2 mapPos, ImVec2 mapSize, int worldW, int worldH, int &tx,
 
 } // namespace
 
-void DebugOverlay::onWindowReady() { rlImGuiSetup(true); }
+void DebugOverlay::onWindowReady() {
+  rlImGuiSetup(true);
+  m_state.load(kStateFile);
+  m_visible = m_state.get("panel shown", 1) != 0;
+  m_showRadiation = m_state.get("map radiation", 1) != 0;
+  m_islandView = std::clamp(m_state.get("map view", 0), 0, 2);
+}
 
 void DebugOverlay::onWindowClosing() {
   if (m_mapTexture.id != 0) {
@@ -113,11 +132,12 @@ void DebugOverlay::popTheme() {
 // ----------------------------------------------------------------------------
 // Frame entry point
 // ----------------------------------------------------------------------------
-void DebugOverlay::render(Player &player, Maze &maze, RenderSettings &settings,
-                          float scale) {
+void DebugOverlay::render(Player &player, Underworld &below, const Overworld &above,
+                          const Calendar &cal, RenderSettings &settings, float scale) {
   if (!m_visible) {
     return;
   }
+  Maze &maze = below.maze();
 
   // The minimap redraws every cell of the maze, so it is cached and rebuilt
   // only when the layout changes or the maze is resized.
@@ -133,14 +153,15 @@ void DebugOverlay::render(Player &player, Maze &maze, RenderSettings &settings,
   }
 
   panel(scale, [&]() {
-    drawTravelButtons("Go to the surface");
-    drawWorldSection(maze);
-    drawViewSection(settings);
+    drawHeader(cal, "Go to the surface");
+    drawTimeSection(cal);
+    drawEntrancesSection(player, above, &below);
+    drawMinimapSection(player, maze, settings);
     drawLightingSection(settings);
-    drawGenerationSection(settings);
     drawTripSection(player);
     drawMagicBookSection(maze);
-    drawMinimapSection(player, maze);
+    drawViewSection(settings);
+    drawWorldSection(maze);
   });
 }
 
@@ -159,12 +180,14 @@ void DebugOverlay::render(Player &player, Overworld &world, const Calendar &cal,
     m_islandMapDirty = false;
   }
   panel(scale, [&]() {
-    drawCalendarSection(cal);
-    drawClimateSection(player, world, cal);
-    drawEntrancesSection(player, world, cal);
-    drawIslandSection(player, world);
-    drawViewSection(settings);
+    drawHeader(cal, "Go to the maze");
+    drawTimeSection(cal);
+    drawEntrancesSection(player, world, nullptr);
+    drawLandmarksSection(player, world);
     drawIslandMapSection(player, world, cal);
+    drawHereSection(player, world, cal);
+    drawViewSection(settings);
+    drawIslandSection(world);
   });
 }
 
@@ -178,16 +201,10 @@ template <typename Body> void DebugOverlay::panel(float scale, Body body) {
   ImGui::SetNextWindowSizeConstraints(ImVec2(280, 160),
                                       ImVec2(FLT_MAX, FLT_MAX));
 
-  if (ImGui::Begin("Debug Engine  (F1)")) {
-    int fps = GetFPS();
-    ImVec4 fpsColor = fps >= 55   ? ImVec4(0.45f, 0.85f, 0.50f, 1.0f)
-                      : fps >= 30 ? ImVec4(0.95f, 0.80f, 0.35f, 1.0f)
-                                  : ImVec4(0.95f, 0.42f, 0.42f, 1.0f);
-    ImGui::TextColored(fpsColor, "%d FPS", fps);
-    ImGui::SameLine();
-    ImGui::TextDisabled("|  seed %u", m_seed);
-    ImGui::Separator();
-    body();
+  // "###" keeps the window's saved place whatever the title says.
+  if (ImGui::Begin("Debug  (F1 hides)###Debug Engine  (F1)")) {
+    body(); // drawHeader begins the scrolling part
+    ImGui::EndChild();
   }
   ImGui::End();
 
@@ -198,11 +215,68 @@ template <typename Body> void DebugOverlay::panel(float scale, Body body) {
 // ----------------------------------------------------------------------------
 // Sections
 // ----------------------------------------------------------------------------
+bool DebugOverlay::section(const char *name, bool openAtFirst) {
+  bool open = m_foldAll >= 0 ? m_foldAll == 1 : m_state.get(name, openAtFirst) != 0;
+  ImGui::SetNextItemOpen(open);
+  open = ImGui::CollapsingHeader(name); // a click on it flips what was set
+  remember(name, open);
+  if (open)
+    ImGui::Indent();
+  return open;
+}
+
+// Always in sight: where we are in the run, and the two buttons used most.
+void DebugOverlay::drawHeader(const Calendar &cal, const char *otherWorld) {
+  const int fps = GetFPS();
+  ImGui::TextColored(fps >= 55   ? ImVec4(0.45f, 0.85f, 0.50f, 1.0f)
+                     : fps >= 30 ? ImVec4(0.95f, 0.80f, 0.35f, 1.0f)
+                                 : ImVec4(0.95f, 0.42f, 0.42f, 1.0f),
+                     "%d FPS", fps);
+  ImGui::SameLine();
+  ImGui::TextDisabled("|  seed %u", m_seed);
+
+  const float hour = cal.timeOfDay();
+  ImGui::Text("Day %d  %02d:%02d   %s %d/%d", cal.day(), (int)hour,
+              (int)((hour - (int)hour) * 60.0f), kSeasonNames[(int)cal.season()],
+              cal.dayOfSeason(), Calendar::kDaysPerSeason);
+  const weather::Now now = weather::at(m_seed, cal);
+  if (now.active()) {
+    ImGui::SameLine();
+    ImGui::TextColored(kAlert, "%s", weather::typeId(now.type));
+  }
+  if (weather::drought(m_seed, cal)) {
+    ImGui::SameLine();
+    ImGui::TextColored(kAlert, "DROUGHT");
+  }
+  if (timeScale() > 1) {
+    ImGui::SameLine();
+    ImGui::TextColored(kAlert, "x%d", timeScale());
+  }
+
+  if (halfButton(otherWorld))
+    m_triggerSwitchWorld = true;
+  ImGui::SameLine();
+  if (halfButton("Refill + tools", true))
+    m_triggerKit = true;
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("Full health and stamina, 2 sticks and a screwdriver");
+
+  m_foldAll = -1;
+  if (ImGui::SmallButton("Open all"))
+    m_foldAll = 1;
+  ImGui::SameLine();
+  if (ImGui::SmallButton("Close all"))
+    m_foldAll = 0;
+  ImGui::Separator();
+  // The sections scroll by themselves, so all this stays where it is. Closed
+  // by panel().
+  ImGui::BeginChild("sections");
+}
+
 void DebugOverlay::drawWorldSection(Maze &maze) {
-  if (!ImGui::CollapsingHeader("World", ImGuiTreeNodeFlags_DefaultOpen)) {
+  if (!section("World")) {
     return;
   }
-  ImGui::Indent();
 
   int totalCells = maze.getWidth() * maze.getHeight();
   statRow("Dimensions", "%d x %d", maze.getWidth(), maze.getHeight());
@@ -215,9 +289,7 @@ void DebugOverlay::drawWorldSection(Maze &maze) {
   ImGui::Spacing();
   char cmd[96];
   snprintf(cmd, sizeof(cmd), "Backlands.exe --dev --world maze --seed %u", m_seed);
-  ImGui::TextDisabled("Reproduce this world:");
-  ImGui::TextWrapped("%s", cmd);
-  if (wideButton("Copy launch command")) {
+  if (wideButton("Copy launch command for this seed")) {
     ImGui::SetClipboardText(cmd);
   }
 
@@ -226,10 +298,9 @@ void DebugOverlay::drawWorldSection(Maze &maze) {
 }
 
 void DebugOverlay::drawViewSection(RenderSettings &settings) {
-  if (!ImGui::CollapsingHeader("View")) {
+  if (!section("View")) {
     return;
   }
-  ImGui::Indent();
 
   // Only the scales that keep art pixels whole are offered; see
   // RenderSettings::blitScale.
@@ -244,9 +315,9 @@ void DebugOverlay::drawViewSection(RenderSettings &settings) {
                    RenderSettings::kBlitScaleCount)) {
     settings.blitScale = RenderSettings::kBlitScales[current];
   }
-  if (wideButton(IsWindowFullscreen() ? "Exit fullscreen  (F11)"
+  if (wideButton(isFullscreen() ? "Exit fullscreen  (F11)"
                                       : "Enter fullscreen  (F11)")) {
-    ToggleFullscreen();
+    toggleFullscreen();
   }
 
   ImGui::Unindent();
@@ -254,10 +325,9 @@ void DebugOverlay::drawViewSection(RenderSettings &settings) {
 }
 
 void DebugOverlay::drawLightingSection(RenderSettings &settings) {
-  if (!ImGui::CollapsingHeader("Lighting")) {
+  if (!section("Lighting")) {
     return;
   }
-  ImGui::Indent();
 
   ImGui::Checkbox("Flashlight torch mode", &settings.flashlightEnabled);
 
@@ -278,31 +348,10 @@ void DebugOverlay::drawLightingSection(RenderSettings &settings) {
   ImGui::Spacing();
 }
 
-void DebugOverlay::drawGenerationSection(RenderSettings &settings) {
-  if (!ImGui::CollapsingHeader("Generation")) {
-    return;
-  }
-  ImGui::Indent();
-
-  if (ImGui::Checkbox("Highlight shifting zones",
-                      &settings.showGenerationZones)) {
-    m_mapDirty = true;
-  }
-  // Raises the same request flag the eventual in-game trigger will, so this
-  // button keeps exercising the real path.
-  if (wideButton("Regenerate Tic-Tac-Toe zones")) {
-    m_triggerTicTacToeRegen = true;
-  }
-
-  ImGui::Unindent();
-  ImGui::Spacing();
-}
-
 void DebugOverlay::drawTripSection(Player &player) {
-  if (!ImGui::CollapsingHeader("Mushroom Trip")) {
+  if (!section("Mushroom trip")) {
     return;
   }
-  ImGui::Indent();
 
   // Forcing the trip is what makes book inspection meaningful: the book is a
   // hallucination and must be judged against the distorted, darkened scene it
@@ -327,10 +376,9 @@ void DebugOverlay::drawTripSection(Player &player) {
 }
 
 void DebugOverlay::drawMagicBookSection(Maze &maze) {
-  if (!ImGui::CollapsingHeader("Magic Book of Maps")) {
+  if (!section("Magic book")) {
     return;
   }
-  ImGui::Indent();
 
   // These controls decouple the book from its acquisition ritual (mushroom ->
   // full trip -> 1-in-3 roll -> nearby table -> reach it before the trip
@@ -356,14 +404,24 @@ void DebugOverlay::drawMagicBookSection(Maze &maze) {
   ImGui::Spacing();
 }
 
-void DebugOverlay::drawMinimapSection(Player &player, Maze &maze) {
-  if (!ImGui::CollapsingHeader("Minimap", ImGuiTreeNodeFlags_DefaultOpen)) {
+void DebugOverlay::drawMinimapSection(Player &player, Maze &maze,
+                                      RenderSettings &settings) {
+  if (!section("Map", true)) {
     return;
   }
-  ImGui::Indent();
 
-  if (ImGui::Checkbox("Show radiation and waste", &m_showRadiation)) {
+  if (ImGui::Checkbox("Radiation and waste", &m_showRadiation)) {
     m_mapDirty = true;
+    remember("map radiation", m_showRadiation);
+  }
+  ImGui::SameLine();
+  if (ImGui::Checkbox("Shifting zones", &settings.showGenerationZones)) {
+    m_mapDirty = true;
+  }
+  // Raises the same request flag the eventual in-game trigger will, so this
+  // button keeps exercising the real path.
+  if (wideButton("Shift the maze now")) {
+    m_triggerTicTacToeRegen = true;
   }
 
   float availWidth = ImGui::GetContentRegionAvail().x;
@@ -408,23 +466,14 @@ void DebugOverlay::drawMinimapSection(Player &player, Maze &maze) {
 // ----------------------------------------------------------------------------
 // Overworld sections
 // ----------------------------------------------------------------------------
-void DebugOverlay::drawCalendarSection(const Calendar &cal) {
-  if (!ImGui::CollapsingHeader("Calendar", ImGuiTreeNodeFlags_DefaultOpen)) {
+void DebugOverlay::drawTimeSection(const Calendar &cal) {
+  if (!section("Time and seasons", true)) {
     return;
   }
-  ImGui::Indent();
-  static const char *kSeasonNames[] = {"Spring", "Summer", "Autumn", "Winter"};
-  const float hour = cal.timeOfDay();
-  statRow("Day", "%d", cal.day());
-  statRow("Season", "%s, day %d of %d", kSeasonNames[(int)cal.season()],
-          cal.dayOfSeason(), Calendar::kDaysPerSeason);
-  statRow("Time", "%02d:%02d", (int)hour, (int)((hour - (int)hour) * 60.0f));
-  statRow("Year day", "%.2f / %d", cal.yearDay(), Calendar::kDaysPerYear);
 
   // The whole year on one slider, summer first; dragging scrubs the clock
   // live. The slider counts days from day 1 of summer.
-  ImGui::Spacing();
-  ImGui::TextDisabled("Year  (summer 0 / autumn 20 / winter 40 / spring 60)");
+  ImGui::TextDisabled("Drag through the year, from summer to spring");
   const float year = (float)Calendar::kDaysPerYear;
   const float start = (float)Calendar::kScrubYearStart;
   float s = std::fmod((float)cal.yearDay() - start + year, year);
@@ -456,6 +505,33 @@ void DebugOverlay::drawCalendarSection(const Calendar &cal) {
     }
   }
 
+  // Straight to the next time a season does something to the entrances.
+  ImGui::Spacing();
+  ImGui::TextDisabled("Skip ahead to the next");
+  const int season = cal.seasonCount();
+  constexpr int64_t kSeasonTicks = Calendar::kDaysPerSeason * Calendar::kTicksPerDay;
+  if (halfButton("Extreme weather")) {
+    int s2 = season;
+    while (weather::eventOf(m_seed, s2).start <= cal.seasonTicks())
+      ++s2;
+    skipTo(cal, weather::eventOf(m_seed, s2).start);
+  }
+  ImGui::SameLine();
+  if (halfButton("Drought", true)) {
+    int s2 = season + (weather::drought(m_seed, cal) ? 1 : 0);
+    while (!weather::droughtIn(m_seed, s2))
+      ++s2;
+    skipTo(cal, (s2 + 1) * kSeasonTicks - weather::kDroughtDays * Calendar::kTicksPerDay +
+                    Calendar::kTicksPerDay / 2);
+  }
+  if (halfButton("Spring flood"))
+    skipTo(cal, (season / 4 + 1) * 4 * kSeasonTicks + Calendar::kTicksPerDay / 2);
+  ImGui::SameLine();
+  ImGui::BeginDisabled(cal.day() >= 10);
+  if (halfButton("Day 10 (unlock)", true))
+    m_requestTicks = 10 * Calendar::kTicksPerDay + 8 * Calendar::kTicksPerHour - cal.clockTicks();
+  ImGui::EndDisabled();
+
   ImGui::Spacing();
   ImGui::TextDisabled("Clock speed");
   for (int i = 0; i < (int)std::size(kTimeScales); ++i) {
@@ -465,124 +541,144 @@ void DebugOverlay::drawCalendarSection(const Calendar &cal) {
       ImGui::SameLine();
     ImGui::RadioButton(label, &m_timeScale, i);
   }
-  ImGui::TextDisabled("x1440: a day per ~0.6 s, a season in ~12 s");
+  ImGui::TextDisabled("x60: a day in 15 s.  x1440: a season in 12 s");
+  statRow("Extra season time from the maze", "%.2f days",
+          (double)cal.driftTicks / Calendar::kTicksPerDay);
 
   ImGui::Unindent();
   ImGui::Spacing();
 }
 
-void DebugOverlay::drawClimateSection(Player &player, Overworld &world,
-                                      const Calendar &cal) {
-  if (!ImGui::CollapsingHeader("Climate", ImGuiTreeNodeFlags_DefaultOpen)) {
+void DebugOverlay::drawHereSection(Player &player, Overworld &world,
+                                   const Calendar &cal) {
+  if (!section("Where I am")) {
     return;
   }
-  ImGui::Indent();
   const Climate &climate = world.climate();
-  const int px = world.toGridX(player.getPosition().x);
-  const int py = world.toGridY(player.getPosition().y);
-  const float t0 = world.temperatureAt(px, py);
-  statRow("Player", "%.1f C  %s", world.celsiusAt(px, py, cal),
-          world.snowAt(px, py, cal) ? "snow" : world.frozenAt(px, py, cal) ? "ice" : "");
-  ImGui::TextDisabled("    %s  h %.2f  t0 %.3f  mean %.1f C", biomeId(world.biomeAt(px, py)),
-                      world.heightAt(px, py), t0, climate.meanCelsius(t0, cal.yearDay()));
-
-  // Share of all land tiles under snow.
-  ImGui::Spacing();
-  statRow("Snow cover", "%.1f %% of land", 100.0f * climate.landSnowShare(cal.yearDay()));
-
-  ImGui::Unindent();
-  ImGui::Spacing();
-}
-
-void DebugOverlay::drawTravelButtons(const char *otherWorld) {
-  if (wideButton(otherWorld))
-    m_triggerSwitchWorld = true;
-  if (wideButton("Full bars, sticks and a screwdriver"))
-    m_triggerKit = true;
-}
-
-void DebugOverlay::drawEntrancesSection(Player &player, Overworld &world,
-                                        const Calendar &cal) {
-  if (!ImGui::CollapsingHeader("Maze entrances", ImGuiTreeNodeFlags_DefaultOpen)) {
-    return;
-  }
-  ImGui::Indent();
   const int px = world.wrapX(world.toGridX(player.getPosition().x));
   const int py = world.wrapY(world.toGridY(player.getPosition().y));
-  int i = 0;
-  for (const Entrance &e : world.entrances()) {
-    ImGui::PushID(i++);
-    // Lands on the tile the player would come up on.
-    if (ImGui::SmallButton("Go"))
-      requestTeleport(e.arriveX(), e.arriveY());
-    ImGui::PopID();
-    ImGui::SameLine();
-    ImGui::Text("%-8s %4d tiles  %s", entranceId(e.type),
-                (int)std::hypot(e.centreX() - px, e.centreY() - py),
-                e.opened ? "open" : e.discovered ? "found" : "");
+  const float t0 = world.temperatureAt(px, py);
+  statRow("Tile", "(%d, %d)", px, py);
+  statRow("Ground", "%s  %s", biomeId(world.biomeAt(px, py)),
+          world.snowAt(px, py, cal)     ? "snow"
+          : world.frozenAt(px, py, cal) ? "ice"
+          : world.dryBedAt(px, py)      ? "dried up"
+                                        : "");
+  statRow("Temperature", "%.1f C  (mean %.1f)", world.celsiusAt(px, py, cal),
+          climate.meanCelsius(t0, cal.yearDay()));
+  statRow("Height", "%.3f", world.heightAt(px, py));
+  statRow("Island under snow", "%.1f %%", 100.0f * climate.landSnowShare(cal.yearDay()));
+  // Through OverworldState's own entry point.
+  if (wideButton("Remove nearest tree, bush or rock")) {
+    m_triggerRemoveProp = true;
   }
-  // Year day 20 is run day 10; the clock only scrubs by the year.
-  if (cal.day() < 10 && wideButton("Skip to Day 10 (unlocks them)")) {
-    m_requestYearDay = 20.34f;
-    m_triggerSetYearDay = true;
-  }
-  drawTravelButtons("Go to the maze");
   ImGui::Unindent();
   ImGui::Spacing();
 }
 
-void DebugOverlay::drawIslandSection(Player &player, Overworld &world) {
-  if (!ImGui::CollapsingHeader("Island", ImGuiTreeNodeFlags_DefaultOpen)) {
+void DebugOverlay::drawEntrancesSection(Player &player, const Overworld &world,
+                                        const Underworld *below) {
+  if (!section("Entrances", true)) {
     return;
   }
-  ImGui::Indent();
+  const World &here = below ? (const World &)below->maze() : (const World &)world;
+  const int px = here.wrapX(here.toGridX(player.getPosition().x));
+  const int py = here.wrapY(here.toGridY(player.getPosition().y));
+  if (ImGui::BeginTable("entrances", 4, ImGuiTableFlags_SizingFixedFit)) {
+    ImGui::TableSetupColumn("go");
+    ImGui::TableSetupColumn("type");
+    ImGui::TableSetupColumn("away");
+    ImGui::TableSetupColumn("state", ImGuiTableColumnFlags_WidthStretch);
+    const auto &list = world.entrances();
+    for (int i = 0; i < (int)list.size(); ++i) {
+      const Entrance &e = list[i];
+      if (below && i >= (int)below->landings().size())
+        break;
+      // Where the player would come out, in the world he is in.
+      const int x = below ? below->landings()[i].x : e.arriveX();
+      const int y = below ? below->landings()[i].y : e.arriveY();
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      ImGui::PushID(i);
+      if (ImGui::SmallButton("Go"))
+        requestTeleport(x, y);
+      ImGui::PopID();
+      ImGui::TableNextColumn();
+      ImGui::TextUnformatted(entranceId(e.type));
+      ImGui::TableNextColumn();
+      ImGui::TextDisabled("%d", (int)std::hypot(x - px, y - py));
+      ImGui::TableNextColumn();
+      if (e.shut != Shut::NO)
+        ImGui::TextColored(kAlert, e.underwater()           ? "under a lake"
+                                   : e.shut == Shut::SNOW ? "snowed in"
+                                                          : "flooded");
+      else
+        ImGui::TextUnformatted(e.opened ? "open" : e.discovered ? "found" : "not found");
+    }
+    ImGui::EndTable();
+  }
+  ImGui::Unindent();
+  ImGui::Spacing();
+}
 
+void DebugOverlay::drawLandmarksSection(Player &player, const Overworld &world) {
+  if (!section("Landmarks")) {
+    return;
+  }
+  const int px = world.wrapX(world.toGridX(player.getPosition().x));
+  const int py = world.wrapY(world.toGridY(player.getPosition().y));
+  if (ImGui::BeginTable("landmarks", 4, ImGuiTableFlags_SizingFixedFit)) {
+    int i = 0;
+    for (const Landmark &l : world.landmarks()) {
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      ImGui::PushID(i++);
+      if (ImGui::SmallButton("Go"))
+        requestTeleport(l.centreX(), l.y + l.height() + 1);
+      ImGui::PopID();
+      ImGui::TableNextColumn();
+      ImGui::TextUnformatted(landmarkId(l.type));
+      ImGui::TableNextColumn();
+      ImGui::TextDisabled("%d", (int)std::hypot(l.centreX() - px, l.centreY() - py));
+      ImGui::TableNextColumn();
+      ImGui::TextUnformatted(
+          l.entrance < 0 ? "-" : entranceId(world.entrances()[l.entrance].type));
+    }
+    ImGui::EndTable();
+  }
+  ImGui::Unindent();
+  ImGui::Spacing();
+}
+
+void DebugOverlay::drawIslandSection(Overworld &world) {
+  if (!section("World")) {
+    return;
+  }
   const IslandMap &map = world.island().map();
-  int lone = 0;
-  for (int inflow : map.lakeInflow)
-    lone += inflow == 0;
-  int riverCells = 0;
-  for (uint8_t r : map.river)
-    riverCells += r;
-  statRow("World", "%d x %d tiles", world.getWidth(), world.getHeight());
-  statRow("Lakes", "%zu  (%d lone)", map.lakeLevel.size(), lone);
-  statRow("River cells", "%d", riverCells);
+  statRow("Size", "%d x %d tiles", world.getWidth(), world.getHeight());
+  statRow("Lakes", "%zu", map.lakeLevel.size());
   statRow("Spawn", "(%d, %d)", world.spawnX(), world.spawnY());
   statRow("Cached chunks", "%d", world.cachedChunkCount());
   statRow("Changes", "%d", world.changeCount());
 
-  int px = world.toGridX(player.getPosition().x);
-  int py = world.toGridY(player.getPosition().y);
-  statRow("Player tile", "(%d, %d)", world.wrapX(px), world.wrapY(py));
-  statRow("Biome", "%s", biomeId(world.biomeAt(px, py)));
-  statRow("Height", "%.3f", world.heightAt(px, py));
-
   ImGui::Spacing();
   char cmd[96];
   snprintf(cmd, sizeof(cmd), "Backlands.exe --dev --seed %u", m_seed);
-  ImGui::TextDisabled("Reproduce this island:");
-  ImGui::TextWrapped("%s", cmd);
-  if (wideButton("Copy launch command")) {
+  if (wideButton("Copy launch command for this seed")) {
     ImGui::SetClipboardText(cmd);
   }
-  // Both go through OverworldState's own entry points.
-  if (wideButton("New seed -> regenerate")) {
+  if (wideButton("New island (next seed)")) {
     m_triggerNewIsland = true;
   }
-  if (wideButton("Remove nearest prop")) {
-    m_triggerRemoveProp = true;
-  }
-
   ImGui::Unindent();
   ImGui::Spacing();
 }
 
 void DebugOverlay::drawIslandMapSection(Player &player, Overworld &world,
                                         const Calendar &cal) {
-  if (!ImGui::CollapsingHeader("Island map", ImGuiTreeNodeFlags_DefaultOpen)) {
+  if (!section("Map", true)) {
     return;
   }
-  ImGui::Indent();
 
   bool changed = ImGui::RadioButton("Biomes", &m_islandView, 0);
   ImGui::SameLine();
@@ -591,6 +687,7 @@ void DebugOverlay::drawIslandMapSection(Player &player, Overworld &world,
   changed |= ImGui::RadioButton("Degrees", &m_islandView, 2);
   if (changed) {
     m_islandMapDirty = true;
+    remember("map view", m_islandView);
   }
 
   float side = ImGui::GetContentRegionAvail().x;
@@ -622,16 +719,26 @@ void DebugOverlay::drawIslandMapSection(Player &player, Overworld &world,
   ImDrawList *draw = ImGui::GetWindowDrawList();
   draw->AddRect(mapPos, ImVec2(mapPos.x + side, mapPos.y + side),
                 IM_COL32(70, 70, 82, 255));
-  // Entrances: a ringed dot, white until found, orange after.
+  for (const Landmark &l : world.landmarks()) {
+    const ImVec2 at(mapPos.x + (float)l.centreX() / world.getWidth() * side,
+                    mapPos.y + (float)l.centreY() / world.getHeight() * side);
+    draw->AddRectFilled(ImVec2(at.x - 2, at.y - 2), ImVec2(at.x + 2, at.y + 2),
+                        IM_COL32(20, 20, 24, 255));
+  }
+  // Entrances: a ringed dot, white until found, orange after, blue while the
+  // season has it shut.
   for (const Entrance &e : world.entrances()) {
     const ImVec2 at(mapPos.x + e.centreX() / world.getWidth() * side,
                     mapPos.y + e.centreY() / world.getHeight() * side);
     draw->AddCircleFilled(at, 4.5f, IM_COL32(20, 20, 24, 255));
-    draw->AddCircleFilled(at, 3.0f, e.discovered ? IM_COL32(255, 150, 40, 255)
-                                                 : IM_COL32(255, 255, 255, 255));
+    draw->AddCircleFilled(at, 3.0f, e.shut != Shut::NO ? IM_COL32(90, 170, 255, 255)
+                                    : e.discovered     ? IM_COL32(255, 150, 40, 255)
+                                                       : IM_COL32(255, 255, 255, 255));
   }
   draw->AddCircleFilled(marker, 3.5f, IM_COL32(255, 60, 60, 255));
   draw->AddCircle(marker, 6.0f, IM_COL32(255, 60, 60, 120));
+  ImGui::TextDisabled("red you / white entrance, orange found, blue shut");
+  ImGui::TextDisabled("black landmark / click to teleport");
 
   ImGui::Unindent();
   ImGui::Spacing();

@@ -388,6 +388,55 @@ TEST_F(EntranceTest, APushGivesFourTimesInTenAndElseJamsForTheSeason) {
   EXPECT_EQ(tryFromBelow(hatch, p, 5, roll), TryResult::GO_IN);
 }
 
+// --- Landmarks --------------------------------------------------------------
+
+TEST_F(EntranceTest, EveryEntranceHasALandmarkNearItAndAsManyStandAlone) {
+  for (uint32_t seed : kSeeds) {
+    const Overworld &w = worldOf(seed);
+    const int n = (int)w.entrances().size();
+    std::vector<int> marks(n, 0);
+    int alone = 0, large = 0, largeAlone = 0;
+    for (const Landmark &l : w.landmarks()) {
+      if (l.entrance >= 0) {
+        ++marks[l.entrance];
+        large += isLarge(l.type);
+        const int gap = landmarks::gapBetween(l, w.entrances()[l.entrance]);
+        EXPECT_GE(gap, landmarks::kNearGap) << seed;
+        EXPECT_LE(gap, landmarks::kFarGap) << seed;
+      } else {
+        ++alone;
+        largeAlone += isLarge(l.type);
+        for (const Entrance &e : w.entrances())
+          EXPECT_GE(std::hypot(e.centreX() - l.centreX(), e.centreY() - l.centreY()),
+                    landmarks::kEmptySpacing - 1) << seed;
+      }
+      for (int y = l.y; y < l.y + l.height(); ++y)
+        for (int x = l.x; x < l.x + l.width(); ++x) {
+          const Biome b = w.biomeAt(x, y);
+          EXPECT_FALSE(isWater(b) || b == Biome::BEACH) << seed;
+          EXPECT_EQ(w.propAt(x, y), PropType::NONE) << seed;
+          EXPECT_EQ(w.isSolid(x, y), l.blocks(x, y)) << seed;
+        }
+    }
+    for (int i = 0; i < n; ++i)
+      EXPECT_EQ(marks[i], 1) << seed;
+    EXPECT_EQ(alone, n) << seed;
+    EXPECT_NEAR(large, n / 2.0, 0.6) << seed;
+    EXPECT_NEAR(largeAlone, n / 2.0, 0.6) << seed;
+  }
+}
+
+TEST_F(EntranceTest, YouCanWalkIntoAStoneCircleButNotThroughItsStones) {
+  const Landmark circle{LandmarkType::STONE_CIRCLE, 10, 20};
+  int stones = 0;
+  for (int y = 20; y < 20 + circle.height(); ++y)
+    for (int x = 10; x < 10 + circle.width(); ++x)
+      stones += circle.blocks(x, y);
+  EXPECT_EQ(stones, 8);
+  EXPECT_FALSE(circle.blocks(circle.centreX(), circle.centreY()));
+  EXPECT_FALSE(circle.blocks(9, 20));
+}
+
 // --- Vitals and sticks ------------------------------------------------------
 
 TEST_F(EntranceTest, WalkingTiresAndStandingRests) {
@@ -434,13 +483,18 @@ TEST_F(EntranceTest, LooseSticksLieInForestAndComeBack) {
   ASSERT_GE(sx, 0);
   EXPECT_NEAR((double)forest / sticks, Overworld::kStickRarity, Overworld::kStickRarity * 0.7);
 
-  w.setDay(4);
+  auto toDay = [&w](int day) {
+    Calendar cal;
+    cal.setDay(day, 12.0f);
+    w.setDate(cal);
+  };
+  toDay(4);
   w.setItem(sx, sy, ItemType::NONE);
   EXPECT_EQ(w.getItem(sx, sy), ItemType::NONE);
   w.retainAround(0, 0, 0); // the chunk goes, the record stays
-  w.setDay(4 + Overworld::kStickRegrowDays - 1);
+  toDay(4 + Overworld::kStickRegrowDays - 1);
   EXPECT_EQ(w.getItem(sx, sy), ItemType::NONE);
-  w.setDay(4 + Overworld::kStickRegrowDays);
+  toDay(4 + Overworld::kStickRegrowDays);
   EXPECT_EQ(w.getItem(sx, sy), ItemType::STICK);
 }
 

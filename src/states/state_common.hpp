@@ -1,7 +1,9 @@
 #pragma once
 
 #include "core/capture.hpp"
+#include "core/dev_panel.hpp"
 #include "entities/player.hpp"
+#include "states/run.hpp"
 #include "states/travel.hpp"
 #include "ui/ui_manager.hpp"
 
@@ -20,6 +22,10 @@ void drawBlackout(const Player &player, const Travel &travel);
 // Moves and poses the player from `travel`. Call instead of Player::update.
 void applyTravel(const Travel &travel, Player &player, PlayerRenderer &renderer,
                  float dt);
+
+// One tick of the run's clock, at the debug panel's speed and with any jump it
+// asked for. `below`: see Run::advance.
+void runDevClock(Run &run, DevPanel &panel, bool below);
 
 // Debug only: full bars, sticks and a screwdriver, through the ordinary bag.
 void giveKit(Player &player);

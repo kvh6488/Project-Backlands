@@ -808,7 +808,8 @@ void UIManager::generateMagicBookMap(Maze &maze) {
   EndTextureMode();
 }
 
-void UIManager::markMapDrawn(int mapId, Maze &maze, int centerX, int centerY) {
+void UIManager::markMapDrawn(int mapId, Maze &maze, int centerX, int centerY,
+                             const std::vector<MapMark> &marks) {
   if (m_drawnMaps.find(mapId) != m_drawnMaps.end())
     return;
 
@@ -831,6 +832,10 @@ void UIManager::markMapDrawn(int mapId, Maze &maze, int centerX, int centerY) {
       }
     }
   }
+  // Wrapped, so a map drawn across the maze's edge still shows them.
+  for (const MapMark &m : marks)
+    DrawPixel(maze.wrapX(m.x - startX), maze.wrapY(m.y - startY),
+              m.wayUp ? theme::mapEntrance : theme::mapHole);
   EndTextureMode();
 
   m_drawnMaps[mapId] = {mapId, centerX, centerY, tex};

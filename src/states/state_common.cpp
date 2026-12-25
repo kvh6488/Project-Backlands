@@ -41,6 +41,15 @@ void applyTravel(const Travel &travel, Player &player, PlayerRenderer &renderer,
   renderer.setPose(travel.pose());
 }
 
+void runDevClock(Run &run, DevPanel &panel, bool below) {
+  if (panel.triggerSetYearDay()) {
+    panel.clearSetYearDay();
+    run.calendar.setYearDay(panel.requestedYearDay());
+  }
+  run.calendar.advance(panel.takeSkippedTicks());
+  run.advance(panel.timeScale(), below);
+}
+
 void giveKit(Player &player) {
   player.vitals() = Vitals{};
   player.addItem(ItemType::STICK);

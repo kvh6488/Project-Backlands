@@ -1,5 +1,6 @@
 #pragma once
 
+#include "world/climate.hpp"
 #include "world/island.hpp"
 #include <cstdint>
 #include <vector>
@@ -31,8 +32,15 @@
 // so the ground above a strip is not used: its nearest permanent room would
 // be up to 23 cells away, against ~5 elsewhere.
 //
-// What the player has done to an entrance (discovered, opened) is the only
-// mutable part, and lives in the Overworld with the rest of the changes.
+// SEASONS. Snow lying on a hatch or vent buries it, and the spring melt
+// floods the ones on low ground (byWater). A drought can expose one more, on
+// a lake bed (exposeOnLakeBed), which is flooded whenever the lake is there.
+// The ground under each is read once, when it is placed, so asking what the
+// season does to it (shutBy) costs no terrain lookups.
+//
+// What the player has done to an entrance (discovered, opened) and what the
+// season is doing to it (shut) are the only mutable parts, and live in the
+// Overworld with the rest of the changes.
 // ============================================================================
 enum class EntranceType : uint8_t { HATCH, VENT, LIFT, SINKHOLE, COUNT };
 
@@ -51,6 +59,13 @@ constexpr Footprint footprintOf(EntranceType t) {
   }
 }
 
+// What the season has put on top of an entrance.
+enum class Shut : uint8_t { NO, SNOW, FLOOD };
+
+inline const char *shutId(Shut s) {
+  return s == Shut::SNOW ? "SNOW" : s == Shut::FLOOD ? "FLOOD" : "NO";
+}
+
 struct Entrance {
   EntranceType type;
   int x, y; // the footprint's top-left tile
@@ -61,6 +76,17 @@ struct Entrance {
   // Calendar::seasonCount() of the last failed push from below. It will not
   // give again that season. -1 if never.
   int jammedSeason = -1;
+  Shut shut = Shut::NO; // Overworld::setDate keeps it up to date
+
+  // The ground it stands on.
+  Biome ground = Biome::GRASSLAND;
+  float temperature = 1.0f; // base t0, for the snow
+  bool byWater = false;     // the spring melt floods it
+  bool lakeBed = false;     // only out of the water in a drought
+
+  bool canPass() const { return opened && shut == Shut::NO; }
+  // At the bottom of a lake: not to be seen, found or walked into.
+  bool underwater() const { return lakeBed && shut == Shut::FLOOD; }
 
   // Where the player stands after coming up: just below it, in the middle.
   int arriveX() const { return x + footprintOf(type).w / 2; }
@@ -97,6 +123,9 @@ inline constexpr int kNearestMin = 700, kNearestMax = 1000;
 inline constexpr float kCoastalKeep = 0.25f; // coastal ground is less common
 inline constexpr float kLiftReach = 300.0f; // the lift, from the map's middle
 inline constexpr int kDiscoverReach = 5;    // tiles
+inline constexpr int kFloodReach = 8;       // tiles from a lake or river
+inline constexpr int kFloodDays = 10;       // the first ones of spring
+inline constexpr int kLakeBedChance = 45;   // percent, per drought
 inline constexpr int kClearance = 2;        // tiles around it kept free of props
 inline constexpr int kClearanceBelow = 6;   // and this many below it
 
@@ -107,6 +136,15 @@ LandBounds eligibleBounds(const IslandMap &map);
 bool groundSuits(const Island &island, EntranceType type, int x, int y);
 
 std::vector<Entrance> place(const Island &island);
+
+// What the season does to it on this date.
+Shut shutBy(const Entrance &e, const Climate &climate, const Calendar &cal,
+            bool drought);
+
+// Rolls whether the drought of season `season` exposes an entrance, and if so
+// sets `out` to a hatch or vent on the dried bed of any lake.
+bool exposeOnLakeBed(const Island &island, const std::vector<Entrance> &others,
+                     int season, Entrance &out);
 
 // The maze cell under tile (x, y). Clamped, so ground just outside the box
 // still maps to the maze's edge.

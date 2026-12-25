@@ -1,0 +1,7 @@
+# Seed 1: the ruins by the lift.
+seed 1
+world overworld
+spawn 2003 2288
+wait 20
+checkpoint ruins
+end

@@ -21,9 +21,17 @@ Rectangle EntranceRenderer::standing(Rectangle src, int x, int bottomY, int w) {
 void EntranceRenderer::drawFlat(const Overworld &world, const Camera2D &camera,
                                 bool unlocked) const {
   for (const Entrance &e : world.entrances()) {
+    if (e.underwater())
+      continue;
     Rectangle src;
-    if (e.type == EntranceType::HATCH)
-      src = e.opened ? entsprite::kHatchOpen : entsprite::kHatchShut;
+    int margin = 0; // a pool spreads past the footprint
+    if (e.shut == Shut::FLOOD) {
+      src = e.type == EntranceType::HATCH ? entsprite::kHatchFlooded : entsprite::kVentPool;
+      margin = 1;
+    } else if (e.type == EntranceType::HATCH)
+      src = e.shut == Shut::SNOW ? entsprite::kHatchSnowed
+            : e.opened           ? entsprite::kHatchOpen
+                                 : entsprite::kHatchShut;
     else if (e.type == EntranceType::SINKHOLE)
       src = unlocked ? entsprite::kSinkholeOpen : entsprite::kSinkholeShut;
     else
@@ -31,12 +39,13 @@ void EntranceRenderer::drawFlat(const Overworld &world, const Camera2D &camera,
     int x = e.x, y = e.y;
     world.nearestImage(camera.target, x, y);
     DrawTexturePro(m_sheet, src,
-                   grid::destFor(src, (float)x * grid::CELL, (float)y * grid::CELL),
+                   grid::destFor(src, (float)(x - margin) * grid::CELL,
+                                 (float)(y - margin) * grid::CELL),
                    {0, 0}, 0.0f, WHITE);
   }
 }
 
-// Six entrances at most, so there is no cull: raylib clips what is off screen.
+// A handful of entrances, so there is no cull: raylib clips what is off screen.
 void EntranceRenderer::collect(const Overworld &world, const Camera2D &camera,
                                DrawQueue &queue) {
   m_above = &world;
@@ -47,7 +56,9 @@ void EntranceRenderer::collect(const Overworld &world, const Camera2D &camera,
     const Entrance &e = list[i];
     int x = e.x, y = e.y;
     world.nearestImage(camera.target, x, y);
-    if (e.type == EntranceType::VENT) {
+    if (e.underwater()) {
+      continue;
+    } else if (e.type == EntranceType::VENT) {
       // Whoever is climbing in stands in its mouth, so in front of it.
       queue.push((i == m_inUse ? y : y + 1) * grid::CELL, *this, i, WHOLE);
     } else if (e.type == EntranceType::LIFT) {
@@ -114,8 +125,10 @@ void EntranceRenderer::drawQueued(int index, int part) const {
     int x = e.x, y = e.y;
     m_above->nearestImage(m_camera.target, x, y);
     src = part != WHOLE ? entsprite::kLiftMound
-          : e.opened    ? entsprite::kVentOpen
-                        : entsprite::kVentShut;
+          : e.shut == Shut::SNOW  ? entsprite::kVentSnowed
+          : e.shut == Shut::FLOOD ? entsprite::kVentFlooded
+          : e.opened              ? entsprite::kVentOpen
+                                  : entsprite::kVentShut;
     dest = standing(src, x, y + f.h - 1, f.w);
   } else {
     const Maze &maze = m_below->maze();

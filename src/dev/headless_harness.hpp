@@ -98,6 +98,10 @@ public:
     j.field("dayOfSeason", t.dayOfSeason);
     j.field("timeOfDay", t.timeOfDay);
     j.field("yearDay", t.yearDay);
+    j.field("driftDays", t.driftDays);
+    j.field("weather", t.weather);
+    j.field("weatherStrength", t.weatherStrength);
+    j.field("drought", t.drought);
     j.endObject();
 
     j.key("player");
@@ -185,6 +189,7 @@ public:
       j.endArray();
       j.field("discovered", e.discovered);
       j.field("opened", e.opened);
+      j.field("shut", e.shut);
       j.endObject();
     }
     j.endArray();

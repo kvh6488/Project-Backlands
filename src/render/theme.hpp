@@ -27,6 +27,8 @@ inline constexpr Color stamina = pal::yellow[9];     // the stamina bar
 inline constexpr Color mapWall = pal::neutral[3];
 inline constexpr Color mapZone = pal::accent[3];        // shifting-zone cells on the map
 inline constexpr Color mapPlayer = pal::accent[4];      // lavender dot, ringed in ground
+inline constexpr Color mapEntrance = pal::accent[5];    // a way up, on a drawn map
+inline constexpr Color mapHole = pal::brown[8];         // where a sinkhole drops you
 inline constexpr Color radiationGlow = pal::green[6];   // barrel halos, additive; true green (accent lime reads yellow)
 
 // Overworld biome fills: the debug island map paints these (the surface
@@ -43,5 +45,13 @@ inline constexpr Color mountain = pal::grey[6];
 inline constexpr Color snow = pal::grey[11];
 inline constexpr Color ice = pal::blue[9];
 inline constexpr Color coastal = pal::yellow[7];
+
+// Extreme weather, drawn over the surface.
+inline constexpr Color stormGloom = pal::grey[1];
+inline constexpr Color rain = pal::grey[8];
+inline constexpr Color lightning = pal::grey[11];
+inline constexpr Color blizzardVeil = pal::grey[10];
+inline constexpr Color flake = pal::grey[11];
+inline constexpr Color heat = pal::yellow[11];
 
 }  // namespace theme

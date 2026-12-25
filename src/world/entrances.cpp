@@ -37,6 +37,25 @@ bool farFromSea(const IslandMap &map, int c) {
   return map.oceanDist[c] >= (float)kOceanMargin / IslandConfig::kCoarse + 1.0f;
 }
 
+// Fills in the ground under a freshly placed entrance.
+Entrance stoodOn(const Island &island, Entrance e) {
+  const int mx = (int)e.centreX(), my = (int)e.centreY();
+  const TileSample s = island.sample(mx, my);
+  e.ground = s.biome;
+  e.temperature = s.temperature;
+  e.byWater = s.biome == Biome::WETLAND;
+  for (int dy = -kFloodReach; dy <= kFloodReach && !e.byWater; ++dy)
+    for (int dx = -kFloodReach; dx <= kFloodReach && !e.byWater; ++dx)
+      e.byWater = isWater(island.sample(mx + dx, my + dy).biome);
+  return e;
+}
+
+// Fisher-Yates by hand: std::shuffle may differ between standard libraries.
+void shuffle(std::vector<int> &cells, std::mt19937 &gen) {
+  for (size_t i = cells.size(); i > 1; --i)
+    std::swap(cells[i - 1], cells[gen() % i]);
+}
+
 bool aboveShiftingStrip(const LandBounds &land, int x, int y) {
   int cx, cy;
   mazeCellUnder(land, (float)x, (float)y, Underworld::kWidth,
@@ -112,9 +131,7 @@ std::vector<Entrance> place(const Island &island) {
   for (int c = 0; c < map.n * map.n; ++c)
     if (farFromSea(map, c) && map.lake[c] < 0)
       cells.push_back(c);
-  // Fisher-Yates by hand: std::shuffle may differ between standard libraries.
-  for (size_t i = cells.size(); i > 1; --i)
-    std::swap(cells[i - 1], cells[gen() % i]);
+  shuffle(cells, gen);
 
   // The sinkhole first, because wetland is scarce. Then the lift, nearer the
   // middle of the map than the sinkhole, and the rest farther out than the
@@ -165,7 +182,7 @@ std::vector<Entrance> place(const Island &island) {
             noise::unit(x, y, island.seed() ^ (0xe17a9cu + (uint32_t)type)) > kCoastalKeep)
           continue;
         const Footprint f = footprintOf(type);
-        out.push_back({type, x - f.w / 2, y - f.h / 2});
+        out.push_back(stoodOn(island, {type, x - f.w / 2, y - f.h / 2}));
         // A few tiles of slack: a footprint's middle is not its cell's.
         if (type == EntranceType::LIFT)
           liftFromMiddle = centre + 4.0f;
@@ -184,6 +201,55 @@ std::vector<Entrance> place(const Island &island) {
       debuglog::log("ENTRANCE", "no ground on this island for a %s", entranceId(type));
   }
   return out;
+}
+
+Shut shutBy(const Entrance &e, const Climate &climate, const Calendar &cal,
+            bool drought) {
+  if (e.type != EntranceType::HATCH && e.type != EntranceType::VENT)
+    return Shut::NO;
+  if (e.lakeBed)
+    return drought ? Shut::NO : Shut::FLOOD;
+  if (climate.snow(e.temperature, e.ground, cal.yearDay()))
+    return Shut::SNOW;
+  if (e.byWater && cal.season() == Season::SPRING && cal.dayOfSeason() <= kFloodDays)
+    return Shut::FLOOD;
+  return Shut::NO;
+}
+
+bool exposeOnLakeBed(const Island &island, const std::vector<Entrance> &others,
+                     int season, Entrance &out) {
+  std::mt19937 gen = rng::make(island.seed(), rng::Stream::DROUGHT, (uint32_t)season);
+  if (rng::range(gen, 1, 100) > kLakeBedChance)
+    return false;
+  const EntranceType type = rng::range(gen, 0, 1) ? EntranceType::HATCH : EntranceType::VENT;
+
+  // Any lake: every coarse cell of open lake, in random order, and the first
+  // whose middle has dry bed all round.
+  const IslandMap &map = island.map();
+  std::vector<int> cells;
+  for (int c = 0; c < map.n * map.n; ++c)
+    if (map.lake[c] >= 0 && !map.lakeSwamp[map.lake[c]])
+      cells.push_back(c);
+  shuffle(cells, gen);
+  const int k = IslandConfig::kCoarse;
+  const Footprint f = footprintOf(type);
+  for (int c : cells) {
+    const int x = (c % map.n) * k + k / 2, y = (c / map.n) * k + k / 2;
+    Entrance e{type, x, y};
+    bool dry = std::none_of(others.begin(), others.end(), [&](const Entrance &o) {
+      return o.distanceTo(x, y) < 2 * kDiscoverReach;
+    });
+    // One tile of bed around it, two below for whoever climbs out.
+    for (int ty = y - 1; ty <= y + f.h + 1 && dry; ++ty)
+      for (int tx = x - 1; tx <= x + f.w && dry; ++tx)
+        dry = island.sample(tx, ty).shallow != 0;
+    if (!dry)
+      continue;
+    out = stoodOn(island, e);
+    out.lakeBed = true;
+    return true;
+  }
+  return false;
 }
 
 void mazeCellUnder(const LandBounds &land, float x, float y, int mazeW,

@@ -74,6 +74,13 @@ int main(int argc, char **argv) {
   cfg.windowH = sc.windowH;
   cfg.blitScale = sc.blitScale;
 
+  // With --dev the panel is drawn too, so its layout can be looked at in
+  // frame.png. A scenario cannot click it: ImGui reads the real mouse.
+  DebugOverlay panel;
+  if (devMode) {
+    cfg.devPanel = &panel;
+  }
+
   // Both outlive the Application, which only borrows them.
   ScriptedInput input(sc);
   HeadlessHarness harness(input, hl.outDir, cfg.seed, hl.scenarioPath);

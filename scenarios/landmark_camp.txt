@@ -1,0 +1,7 @@
+# Seed 1: an abandoned camp with no entrance near it.
+seed 1
+world overworld
+spawn 2364 1319
+wait 20
+checkpoint camp
+end

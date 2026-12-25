@@ -1,3 +1,4 @@
+#include "core/window_state.hpp"
 #include "states/maze_state.hpp"
 #include "states/entrance_rules.hpp"
 #include "states/overworld_state.hpp"
@@ -39,8 +40,7 @@ void MazeState::placePlayer() {
                    m_run.overworld().entrances()[m_arrival.entrance].type,
                    m_arrival.entrance, pos,
                    l.exitX < 0 ? pos : middleOf(l.exitX, l.exitY));
-    if (m_run.entryDay < 0)
-      m_run.entryDay = m_run.calendar.day();
+    m_run.wentDown(m_arrival.entrance);
   }
   // Place, never rebuild: the player belongs to the Run, bag and all.
   m_player.teleport(pos, area);
@@ -101,9 +101,9 @@ void MazeState::onExit() {
 }
 
 void MazeState::update(float dt, const InputState &in) {
-  m_run.advance(); // the day counter runs below at the same rate
+  runDevClock(m_run, m_devPanel, true);
   if (in.toggleFullscreen) {
-    ToggleFullscreen();
+    toggleFullscreen();
   }
 
   if (m_devPanel.triggerSwitchWorld()) {
@@ -326,7 +326,7 @@ void MazeState::update(float dt, const InputState &in) {
     int gridX = m_maze.toGridX(m_player.getPosition().x);
     int gridY = m_maze.toGridY(m_player.getPosition().y);
     m_uiManager.markMapDrawn(m_player.getLastConsumedMapId(), m_maze, gridX,
-                             gridY);
+                             gridY, knownEntrances());
   }
 
   if (m_player.pollEventMapOpened()) {
@@ -357,6 +357,18 @@ void MazeState::update(float dt, const InputState &in) {
 
   m_totalTime += dt;
   m_uiManager.update(dt);
+}
+
+// A map is a drawing of what he knew at the time: an entrance found later
+// is not added to it.
+std::vector<MapMark> MazeState::knownEntrances() const {
+  std::vector<MapMark> out;
+  const auto &above = m_run.overworld().entrances();
+  const auto &below = m_underworld.landings();
+  for (size_t i = 0; i < above.size() && i < below.size(); ++i)
+    if (above[i].discovered)
+      out.push_back({below[i].x, below[i].y, below[i].exitX >= 0});
+  return out;
 }
 
 void MazeState::updateTravel(float dt) {
@@ -392,7 +404,7 @@ void MazeState::useWayUp(const InputState &in) {
   const EntranceType type = e.type;
   if (!in.interact) {
     m_uiManager.setPrompt(type == EntranceType::LIFT   ? "Press 'O' to take the lift up"
-                          : e.opened                   ? "Press 'O' to climb up"
+                          : e.canPass()                ? "Press 'O' to climb up"
                           : type == EntranceType::VENT ? "Press 'O' to force the vent open"
                                                        : "Press 'O' to push the hatch open");
     return;
@@ -692,8 +704,8 @@ void MazeState::render(const InputState &in) {
   // the last draw of the frame, so the overlay goes after the game UI.
   m_uiManager.render(m_player, m_maze, m_itemRenderer, m_isDroppingItem,
                      m_totalTime, in);
-  m_devPanel.render(m_player, m_maze, m_renderSettings,
-                        m_uiManager.getUIScale());
+  m_devPanel.render(m_player, m_underworld, m_run.overworld(), m_run.calendar,
+                    m_renderSettings, m_uiManager.getUIScale());
 
   if (m_capture) {
     m_capture->onFrameReady();
@@ -717,7 +729,8 @@ void MazeState::snapshot(Telemetry &out) const {
   for (size_t i = 0; i < m_underworld.landings().size(); ++i) {
     const Landing &l = m_underworld.landings()[i];
     out.entrances.push_back(
-        {entranceId(m_run.overworld().entrances()[i].type), l.x, l.y});
+        {entranceId(m_run.overworld().entrances()[i].type), l.x, l.y, false,
+         false, shutId(m_run.overworld().entrances()[i].shut)});
   }
 
   const Vector2 topLeft = GetScreenToWorld2D({0.0f, 0.0f}, m_camera);

@@ -1,6 +1,7 @@
 #include "world/overworld.hpp"
 #include "core/grid.hpp"
 #include "world/shoreline.hpp"
+#include "world/weather.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <deque>
@@ -8,6 +9,7 @@
 Overworld::Overworld(uint32_t seed, const IslandConfig &cfg)
     : World(cfg.size, cfg.size, grid::CELL), m_island(seed, cfg), m_climate(m_island),
       m_entrances(entrances::place(m_island)),
+      m_landmarks(landmarks::place(m_island, m_entrances)),
       m_chunksAcross(cfg.chunksAcross()) {}
 
 int Overworld::chunkKey(int cx, int cy) const {
@@ -104,6 +106,7 @@ Overworld::Chunk Overworld::build(int cx, int cy) const {
       c.shade[y * kChunk + x] = s.shade;
       c.flow[y * kChunk + x] = s.flow;
       c.drift[y * kChunk + x] = s.drift;
+      c.shallow[y * kChunk + x] = s.shallow;
       c.temperature[y * kChunk + x] = s.temperature;
     }
   }
@@ -142,6 +145,9 @@ Overworld::Chunk Overworld::build(int cx, int cy) const {
       continue;
     if (std::any_of(m_entrances.begin(), m_entrances.end(), [&](const Entrance &e) {
           return e.keepsClear(tx, ty);
+        }) ||
+        std::any_of(m_landmarks.begin(), m_landmarks.end(), [&](const Landmark &l) {
+          return l.keepsClear(tx, ty);
         }))
       continue;
     uint8_t variant = 0;
@@ -223,6 +229,15 @@ uint8_t Overworld::driftAt(int x, int y) const {
   return c.drift[(y % kChunk) * kChunk + (x % kChunk)];
 }
 
+bool Overworld::dryBedAt(int x, int y) const {
+  if (!m_drought)
+    return false;
+  x = wrapX(x);
+  y = wrapY(y);
+  const Chunk &c = chunk(x / kChunk, y / kChunk);
+  return c.shallow[(y % kChunk) * kChunk + (x % kChunk)] != 0;
+}
+
 float Overworld::temperatureAt(int x, int y) const {
   x = wrapX(x);
   y = wrapY(y);
@@ -298,11 +313,31 @@ int Overworld::prefetchAround(int x, int y, int radius, int budget) {
   return built;
 }
 
+void Overworld::setDate(const Calendar &cal) {
+  m_day = cal.day();
+  m_drought = weather::drought(m_island.seed(), cal);
+  for (Entrance &e : m_entrances) {
+    e.shut = entrances::shutBy(e, m_climate, cal, m_drought);
+    if (e.shut != Shut::NO && e.type == EntranceType::HATCH)
+      e.opened = false;
+  }
+}
+
+bool Overworld::exposeLakeBed(int season) {
+  Entrance e{};
+  if (!entrances::exposeOnLakeBed(m_island, m_entrances, season, e))
+    return false;
+  m_entrances.push_back(e);
+  return true;
+}
+
 int Overworld::entranceNear(int x, int y, int reach) const {
   x = wrapX(x);
   y = wrapY(y);
   int best = -1, bestDistance = reach + 1;
   for (size_t i = 0; i < m_entrances.size(); ++i) {
+    if (m_entrances[i].underwater())
+      continue;
     const int d = m_entrances[i].distanceTo(x, y);
     if (d < bestDistance) {
       best = (int)i;
@@ -315,6 +350,10 @@ int Overworld::entranceNear(int x, int y, int reach) const {
 bool Overworld::isSolid(int x, int y) const {
   if (propIsSolid(propAt(x, y)) || m_items.count(tileIndex(x, y)))
     return true;
+  const int wx = wrapX(x), wy = wrapY(y);
+  for (const Landmark &l : m_landmarks)
+    if (l.blocks(wx, wy))
+      return true;
   const int e = entranceNear(x, y, 0);
   return e >= 0 && footprintOf(m_entrances[e].type).solid;
 }
@@ -329,6 +368,9 @@ bool Overworld::looseStick(int x, int y) const {
   auto taken = m_takenSticks.find(tileIndex(x, y));
   if (taken != m_takenSticks.end() && m_day < taken->second + kStickRegrowDays)
     return false;
+  for (const Landmark &l : m_landmarks)
+    if (l.contains(x, y))
+      return false;
   return biomeAt(x, y) == Biome::FOREST && propAt(x, y) == PropType::NONE &&
          entranceNear(x, y, 0) < 0;
 }
@@ -380,7 +422,12 @@ bool Overworld::findNearestEmptyItemCell(int startX, int startY, int maxRadius,
       continue;
     for (int d = 0; d < 4; ++d) {
       int nx = n.x + dx[d], ny = n.y + dy[d];
-      if (seen.insert(tileIndex(nx, ny)).second && !propIsSolid(propAt(nx, ny)))
+      const bool walled = propIsSolid(propAt(nx, ny)) ||
+                          std::any_of(m_landmarks.begin(), m_landmarks.end(),
+                                      [&](const Landmark &l) {
+                                        return l.blocks(wrapX(nx), wrapY(ny));
+                                      });
+      if (seen.insert(tileIndex(nx, ny)).second && !walled)
         q.push_back({nx, ny, n.depth + 1});
     }
   }

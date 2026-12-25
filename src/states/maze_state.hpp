@@ -53,6 +53,8 @@ private:
   void useWayUp(const InputState &in);
   // One tick of the walk through an entrance, and the state switch at its end.
   void updateTravel(float dt);
+  // Where the entrances he has found come out, for a map being drawn.
+  std::vector<MapMark> knownEntrances() const;
 
   // Mouse arrives in window pixels; the scene camera thinks in canvas pixels.
   Vector2 windowToCanvas(Vector2 p) const {

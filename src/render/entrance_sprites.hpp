@@ -14,6 +14,13 @@ inline constexpr Rectangle kHatchShut = {0, 16, 32, 32};
 inline constexpr Rectangle kHatchOpen = {32, 16, 32, 32};
 inline constexpr Rectangle kSinkholeShut = {64, 16, 48, 48};
 inline constexpr Rectangle kSinkholeOpen = {112, 16, 48, 48};
+// What the season lays over one: a drift of snow, or a pool of meltwater,
+// which is a tile wider than the hatch all round and drawn from (-1, -1).
+inline constexpr Rectangle kHatchSnowed = {160, 16, 32, 32};
+inline constexpr Rectangle kVentSnowed = {192, 16, 16, 32};
+inline constexpr Rectangle kHatchFlooded = {112, 80, 64, 64};
+inline constexpr Rectangle kVentPool = {176, 80, 48, 48};
+inline constexpr Rectangle kVentFlooded = {192, 48, 16, 32};
 inline constexpr Rectangle kVentShut = {0, 48, 16, 32};
 inline constexpr Rectangle kVentOpen = {16, 48, 16, 32};
 inline constexpr Rectangle kLadder = {0, 80, 16, 36};

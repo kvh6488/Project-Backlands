@@ -65,6 +65,10 @@ struct Telemetry {
   int dayOfSeason = 0;    // 1-based
   float timeOfDay = 0.0f; // hours
   float yearDay = 0.0f;   // Calendar::yearDay
+  float driftDays = 0.0f; // extra season time from being below, in days
+  std::string weather = "NONE"; // weather::typeId
+  float weatherStrength = 0.0f;
+  bool drought = false;
 
   // --- world ---
   std::vector<Slot> inventory;       // occupied slots only
@@ -93,6 +97,7 @@ struct Telemetry {
     std::string type;
     int x = 0, y = 0;     // surface: footprint corner; maze: arrival cell
     bool discovered = false, opened = false; // surface only
+    std::string shut = "NO"; // surface only: shutId
   };
   std::vector<EntranceInfo> entrances;
   bool entrancesUnlocked = false;

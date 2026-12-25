@@ -56,6 +56,9 @@ public:
   // The centre of the middle room, in world pixels.
   Vector2 spawnPosition() const { return m_spawn; }
 
+  // One more landing, for an entrance a drought exposed after the maze was
+  // built. Its room is chosen like the others.
+  void addLanding(const LandingWish &wish) { placeLanding(wish); }
   const std::vector<Landing> &landings() const { return m_landings; }
   // The landing whose fixture stands on one of the four cells beside (x, y),
   // or -1. Its index is the entrance's.

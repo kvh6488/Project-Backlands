@@ -1,0 +1,7 @@
+# Seed 1: the collapsed shack by a hatch.
+seed 1
+world overworld
+spawn 1230 1706
+wait 20
+checkpoint shack
+end

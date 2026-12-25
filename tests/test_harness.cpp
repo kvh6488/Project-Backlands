@@ -11,6 +11,8 @@
 #include "states/maze_state.hpp"
 #include "states/overworld_state.hpp"
 #include "ui/ui_manager.hpp"
+#include "core/window_state.hpp"
+#include "dev/panel_state.hpp"
 #include <gtest/gtest.h>
 
 // ---------------------------------------------------------------------------
@@ -305,4 +307,38 @@ TEST(TelemetryTest, ItemTypeIdsAreStable) {
   EXPECT_STREQ(itemTypeId(ItemType::MUSHROOM), "MUSHROOM");
   EXPECT_STREQ(itemTypeId(ItemType::MAGIC_BOOK_OF_MAPS), "MAGIC_BOOK_OF_MAPS");
   EXPECT_STREQ(itemTypeId(ItemType::NONE), "NONE");
+}
+
+// --- What the debug panel remembers -----------------------------------------
+
+TEST(PanelStateTest, SurvivesARoundTripAndSkipsNonsense) {
+  PanelState s;
+  EXPECT_EQ(s.get("Map", 1), 1); // never set: the section's own default
+  EXPECT_TRUE(s.set("Time and seasons", 1));
+  EXPECT_TRUE(s.set("Map", 0));
+  EXPECT_FALSE(s.set("Map", 0)) << "nothing to save";
+
+  PanelState back;
+  back.fromText(s.toText() + "rubbish\n = 3\nView = x\n");
+  EXPECT_EQ(back.get("Time and seasons", 0), 1);
+  EXPECT_EQ(back.get("Map", 1), 0);
+  EXPECT_EQ(back.get("View", 7), 7);
+  EXPECT_EQ(back.toText(), s.toText());
+}
+
+TEST(WindowStateTest, SurvivesARoundTripAndIgnoresABadFile) {
+  const std::string path = testing::TempDir() + "backlands_window_test.ini";
+  WindowState{1600, 900, true, false}.save(path.c_str());
+  WindowState back;
+  ASSERT_TRUE(back.load(path.c_str()));
+  EXPECT_EQ(back.width, 1600);
+  EXPECT_EQ(back.height, 900);
+  EXPECT_TRUE(back.maximised);
+  EXPECT_FALSE(back.fullscreen);
+
+  std::ofstream(path) << "1600 banana";
+  EXPECT_FALSE(back.load(path.c_str()));
+  EXPECT_EQ(back.height, 900) << "left as it was";
+  std::remove(path.c_str());
+  EXPECT_FALSE(back.load(path.c_str()));
 }

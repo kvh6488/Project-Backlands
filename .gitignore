@@ -31,6 +31,8 @@ Thumbs.db
 
 # ImGui state
 imgui.ini
+debug_panel.ini
+window.ini
 
 # Headless harness output and secrets
 artifacts/

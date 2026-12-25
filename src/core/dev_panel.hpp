@@ -5,7 +5,8 @@
 class Player;
 class Maze;
 class Overworld;
-class Calendar;
+struct Calendar;
+class Underworld;
 struct RenderSettings;
 
 // ============================================================================
@@ -36,7 +37,8 @@ public:
   virtual bool wantsMouse() const { return false; }
 
   // One per world. The last draw of the frame, inside BeginDrawing.
-  virtual void render(Player &, Maze &, RenderSettings &, float /*scale*/) {}
+  virtual void render(Player &, Underworld &, const Overworld &, const Calendar &,
+                      RenderSettings &, float /*scale*/) {}
   virtual void render(Player &, Overworld &, const Calendar &,
                       RenderSettings &, float /*scale*/) {}
 
@@ -68,16 +70,23 @@ public:
   bool triggerKit() const { return m_triggerKit; }
   void clearKit() { m_triggerKit = false; }
 
+  // Both states: the clock (runDevClock in states/state_common.hpp). Scrub it
+  // to requestedYearDay() within the current summer-to-spring year
+  // (Calendar::setYearDay), or skip it on by so many ticks.
+  bool triggerSetYearDay() const { return m_triggerSetYearDay; }
+  float requestedYearDay() const { return m_requestYearDay; }
+  void clearSetYearDay() { m_triggerSetYearDay = false; }
+  long long takeSkippedTicks() {
+    const long long t = m_requestTicks;
+    m_requestTicks = 0;
+    return t;
+  }
+
   // Polled and cleared by OverworldState.
   bool triggerNewIsland() const { return m_triggerNewIsland; }
   void clearNewIsland() { m_triggerNewIsland = false; }
   bool triggerRemoveProp() const { return m_triggerRemoveProp; }
   void clearRemoveProp() { m_triggerRemoveProp = false; }
-  // Scrub the clock to requestedYearDay() within the current summer-to-
-  // spring year (Calendar::setYearDay).
-  bool triggerSetYearDay() const { return m_triggerSetYearDay; }
-  float requestedYearDay() const { return m_requestYearDay; }
-  void clearSetYearDay() { m_triggerSetYearDay = false; }
   // Clock ticks per game tick: 1 is real time. Debug-only, so it lives here
   // rather than in the Calendar.
   int timeScale() const { return kTimeScales[m_timeScale]; }
@@ -123,6 +132,7 @@ protected:
   bool m_triggerRemoveProp = false;
   bool m_triggerSetYearDay = false;
   float m_requestYearDay = 0.0f;
+  long long m_requestTicks = 0;
   int m_timeScale = 0; // index into kTimeScales
 
   bool m_triggerTeleport = false;

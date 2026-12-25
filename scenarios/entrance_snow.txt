@@ -1,0 +1,12 @@
+# A hatch buried in winter: it cannot be opened from above, and says so.
+seed 3
+world overworld
+day 60
+spawn 1548 1565
+give STICK 2
+wait 20
+checkpoint buried
+press o
+wait 5
+checkpoint refused
+end

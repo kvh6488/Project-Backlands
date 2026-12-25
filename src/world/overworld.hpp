@@ -3,6 +3,7 @@
 #include "world/calendar.hpp"
 #include "world/climate.hpp"
 #include "world/entrances.hpp"
+#include "world/landmarks.hpp"
 #include "world/generators/poisson.hpp"
 #include "world/island.hpp"
 #include "world/world.hpp"
@@ -78,7 +79,8 @@ struct Prop {
 // and every tree stands on the same tile all year.
 //
 // ENTRANCES to the maze (world/entrances.hpp) are placed once, when the island
-// is built; chunks only keep their props off them.
+// is built; chunks only keep their props off them. So are the landmarks
+// (world/landmarks.hpp), most of which stand by one.
 //
 // LOOSE STICKS are not stored at all. Whether a forest tile has one is a hash
 // of the tile, and picking it up records the day; it is back kStickRegrowDays
@@ -111,6 +113,8 @@ public:
   uint8_t shadeAt(int x, int y) const; // TileSample::shade
   uint8_t flowAt(int x, int y) const;  // TileSample::flow
   uint8_t driftAt(int x, int y) const; // TileSample::drift
+  // Is this lake tile dried out by a drought today?
+  bool dryBedAt(int x, int y) const;
   float temperatureAt(int x, int y) const; // base t0, season-free
 
   // The season's view of a tile, from the Climate: degrees C now (the daily
@@ -134,11 +138,21 @@ public:
   // --- Entrances to the maze ---
   std::vector<Entrance> &entrances() { return m_entrances; }
   const std::vector<Entrance> &entrances() const { return m_entrances; }
-  // Index of the nearest entrance within `reach` tiles of a tile, or -1.
+  // What stands about on the island, most of it near an entrance.
+  const std::vector<Landmark> &landmarks() const { return m_landmarks; }
+
+  // Adds the one this summer's drought exposes, if it does. It stays for good,
+  // and is under water whenever there is no drought.
+  bool exposeLakeBed(int season);
+  // Index of the nearest entrance within `reach` tiles of a tile, or -1. One
+  // at the bottom of a lake does not count.
   int entranceNear(int x, int y, int reach) const;
 
-  // The run day, which decides what has grown back. Run::advance sets it.
-  void setDay(int day) { m_day = day; }
+  // Moves the surface to this date: what has grown back, whether the lakes
+  // are low, and which entrances the season shuts. A hatch that is shut loses
+  // the stick propping it. Run::advance calls it every tick.
+  void setDate(const Calendar &cal);
+  bool drought() const { return m_drought; }
 
   // Drops cached chunks more than `radius` chunks (Chebyshev, wrap-aware)
   // from the chunk holding tile (x, y). They regenerate identically on demand.
@@ -156,7 +170,7 @@ public:
   }
 
   // --- World contract ---
-  // Trees, pines and rocks block; so do entrances (but not a sinkhole) and
+  // Trees, pines and rocks block; so do landmarks, entrances (but not a sinkhole) and
   // any placed item, though not a loose stick. Water does not -
   // there is no swimming or boat yet, and the wrap-seam scenario has to walk
   // across open sea.
@@ -177,6 +191,7 @@ private:
     std::array<uint8_t, kChunk * kChunk> shade;
     std::array<uint8_t, kChunk * kChunk> flow;
     std::array<uint8_t, kChunk * kChunk> drift;
+    std::array<uint8_t, kChunk * kChunk> shallow;
     std::array<float, kChunk * kChunk> temperature;
     std::array<int16_t, kChunk * kChunk> propIndex; // into props, or -1
     std::vector<Prop> props;
@@ -195,7 +210,9 @@ private:
   Island m_island;
   Climate m_climate;
   std::vector<Entrance> m_entrances;
+  std::vector<Landmark> m_landmarks;
   int m_day = 0;
+  bool m_drought = false;
   int m_chunksAcross;
 
   // A cache: filling it on a const query does not change what the world IS,

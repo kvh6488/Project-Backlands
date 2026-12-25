@@ -1,0 +1,12 @@
+# The spring melt has flooded a vent beside a river.
+seed 5
+world overworld
+day 72
+spawn 1052 2125
+give SCREWDRIVER
+wait 20
+checkpoint flooded
+press o
+wait 5
+checkpoint refused
+end

@@ -1,0 +1,7 @@
+# A blizzard at full strength.
+seed 5
+world overworld
+day 64 3.8
+wait 90
+checkpoint blizzard
+end

@@ -3,6 +3,7 @@
 #include "core/capture.hpp"
 #include "core/input_state.hpp"
 #include "core/render_settings.hpp"
+#include "core/window_state.hpp"
 #include "core/dev_panel.hpp"
 #include "ui/ui_manager.hpp"
 #include "states/game_state.hpp"
@@ -68,6 +69,7 @@ public:
 
 private:
   const bool m_headless;
+  WindowState m_window; // its size, remembered between runs
 
   // Where each tick's InputState comes from. Hardware in the shipping game;
   // m_input points at m_hardwareInput unless the config supplied a source.

@@ -23,10 +23,14 @@ namespace {
 // drawn as tiles - they go through the fade shader (see drawFade).
 enum Layer { GROUND, GRASS, MEADOW, FOREST, FOREST_DEEP, LAYER_COUNT };
 
+// A lake tile a drought has dried is drawn as wetland of this shade: bare mud,
+// the lake's own bank material, with no grass or marsh over it.
+constexpr uint8_t kDryBedShade = 9;
+
 bool inLayer(int layer, Biome b, uint8_t shade) {
   switch (layer) {
   case GROUND: return !isWater(b);
-  case GRASS: return !isWater(b) && b != Biome::BEACH;
+  case GRASS: return !isWater(b) && b != Biome::BEACH && shade != kDryBedShade;
   // Coastal scrub's floor is the meadow edge, so it blends into grassland
   // and forest through the same overlays.
   case MEADOW:
@@ -590,6 +594,10 @@ void OverworldRenderer::renderTerrain(const Overworld &world,
       const bool ice = cold && Climate::canFreeze(b, world.heightAt(x, y), t0);
       m_cells[j * m_cellsW + i] = {b, world.shadeAt(x, y), world.flowAt(x, y), 0, snow,
                                    world.driftAt(x, y), ice};
+      if (world.dryBedAt(x, y)) {
+        m_cells[j * m_cellsW + i].biome = Biome::WETLAND;
+        m_cells[j * m_cellsW + i].shade = kDryBedShade;
+      }
     }
   }
   buildFades(x0, y0, w, h);
@@ -679,7 +687,7 @@ void OverworldRenderer::buildFades(int x0, int y0, int w, int h) {
     land[k] = inLayer(GRASS, c.biome, c.shade);
     water[k] = isWater(c.biome);
     ground[k] = !water[k];
-    in[0][k] = c.biome == Biome::WETLAND;
+    in[0][k] = c.biome == Biome::WETLAND && c.shade != kDryBedShade;
     // Snow lies over whatever ground is there, so its edge fades to gravel
     // on a mountain and to grass below the tree line.
     in[1][k] = c.biome == Biome::MOUNTAIN;
@@ -809,7 +817,8 @@ void OverworldRenderer::drawDecals(int x0, int y0, int w, int h) const {
       owsprite::Id id = decalFor(c.biome, c.shade, c.snow,
                                  noise::hash(m_world->wrapX(x), m_world->wrapY(y), seed ^ kDecalSalt),
                                  m_yearDay);
-      if (id == owsprite::COUNT || m_world->propAt(x, y) != PropType::NONE)
+      if (id == owsprite::COUNT || c.shade == kDryBedShade ||
+          m_world->propAt(x, y) != PropType::NONE)
         continue;
       if (owsprite::kFrames[id].w > 1 &&
           (cellAt(x - 1, y).biome != c.biome || cellAt(x + 1, y).biome != c.biome))

@@ -1,0 +1,15 @@
+# A drought has dried the shallows of a lake and bared a vent on its bed.
+seed 5
+world overworld
+day 101
+spawn 2156 2191
+give SCREWDRIVER
+wait 20
+checkpoint lake_bed
+hold w 50
+press o
+wait 5
+press o
+wait 400
+checkpoint below
+end

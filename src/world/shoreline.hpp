@@ -35,6 +35,7 @@ inline void tidy(std::vector<TileSample> &g, int w, int h, int passes = kPasses)
       const TileSample &from = before[fromY * w + fromX];
       t.biome = from.biome;
       t.flow = from.flow;
+      t.shallow = from.shallow;
       t.shade = 0;
     };
     bool changed = false;

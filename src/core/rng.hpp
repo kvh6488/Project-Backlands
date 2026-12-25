@@ -33,6 +33,10 @@ enum class Stream : uint32_t {
   ENTRANCES = 5,         // how many, and where on the island they stand
   SCREWDRIVERS = 6,      // which cupboards hold one
   PUSH = 7,              // does a shut hatch or vent give way from below
+  WEATHER = 8,           // index = the season: when its event comes
+  DROUGHT = 9,           // index = the summer: is it dry, what does it expose
+  STICK_SNAP = 10,       // does the stick in a hatch snap in a storm
+  LANDMARKS = 11,        // which, and where on the island they stand
 };
 
 inline uint32_t streamSeed(uint32_t runSeed, Stream stream,
@@ -61,12 +65,14 @@ struct Streams {
       : magicBook(make(runSeed, Stream::MAGIC_BOOK)),
         passOut(make(runSeed, Stream::PASS_OUT)),
         radiationFlicker(make(runSeed, Stream::RADIATION_FLICKER)),
-        push(make(runSeed, Stream::PUSH)) {}
+        push(make(runSeed, Stream::PUSH)),
+        stickSnap(make(runSeed, Stream::STICK_SNAP)) {}
 
   std::mt19937 magicBook;
   std::mt19937 passOut;
   std::mt19937 radiationFlicker;
   std::mt19937 push;
+  std::mt19937 stickSnap;
 };
 
 } // namespace rng

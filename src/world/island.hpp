@@ -52,6 +52,8 @@ struct TileSample {
   uint8_t drift = 0;
   // River water's downstream direction (flowStep), 0 for still water and land.
   uint8_t flow = 0;
+  // 1 on a lake's shallows, which a drought dries out.
+  uint8_t shallow = 0;
 };
 
 // A flow byte as a unit step: 1 = east, then clockwise in screen space
@@ -92,6 +94,9 @@ public:
   static constexpr float kDeepForestMargin = 0.05f; // forest 2 -> 3
   // Coastal tiles whose patch noise beats this are sand; the bar rises inland.
   static constexpr float kSandPatch = 0.30f;
+  // How far a drought drops a lake, in height: about a third of a lake's
+  // tiles are shallower than this (measured on five seeds).
+  static constexpr float kDroughtDrop = 0.020f;
 
 private:
   void chooseSpawn();

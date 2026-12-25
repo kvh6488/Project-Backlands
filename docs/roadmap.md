@@ -181,7 +181,7 @@ Structural work that Phase 6 depends on, from the 06-10-2026 architecture review
 - **Tooling hardening (built).** `-Wall -Wextra -Werror` on our code; ImGui and rlImGui pinned to commits; the game compiled once as `backlands_core`; `DebugOverlay` behind the `DevPanel` interface, with a `mingw-ship` preset that leaves out `dev/` and ImGui; a GitHub Actions workflow, started by hand, that runs the tests and every scenario, plain and under ASan + UBSan.
 
 ### Phase 6 — Two Worlds Connected
-The overworld ↔ maze round trip, and with it a playable core loop. Entrance rules decided 25-12-2026. **Stages 1–3 are built** (25-12-2026) and waiting on a play-test; Stages 4–6 are not started.
+The overworld ↔ maze round trip, and with it a playable core loop. Entrance rules decided 25-12-2026. **All six stages are built** (25-12-2026); Stages 4–6 are waiting on a play-test.
 
 **The entrances**
 
@@ -223,22 +223,22 @@ The overworld ↔ maze round trip, and with it a playable core loop. Entrance ru
 Both bars sit top right and are plain test versions.
 
 **Seasons**
-- **Winter** snow buries a hatch or vent until the thaw. **Spring** melt floods those on wetland or beside rivers and lakes for the first 10 days. Neither can be opened from above while shut. Being shut by a season destroys the stick, so a hatch needs a new one afterwards.
-- **Pushing out (built for the never-opened ones).** From below, a hatch or vent that is shut, or was never opened from above, gets one push with a 40 % chance; a vent also needs the screwdriver. Getting out this way does not open it from above. A failure shuts it from below for the rest of the season. From above a new stick still opens it, unless snow or water lies on it.
-- **Drought.** Every other summer on average, for its last 10 days. Each has a 45 % chance of exposing a rare extra hatch or vent on a lake bed, on top of the 4–6. When the lake returns it counts as flooded.
-- **Extreme weather, visuals only.** One event on a random day of each season, lasting 8–12 real minutes: storm, blizzard in winter, or heatwave in summer. It does no damage until Phase 11.
+- **Winter** snow buries a hatch or vent wherever it lies, until the thaw. **Spring** melt floods those on wetland or within 8 tiles of a river or lake for the first 10 days. Measured over 40 islands: 1 in 8 is snowed in at midwinter and 1 in 10 floods. Neither can be opened from above while shut. Being shut by a season destroys the stick, so a hatch needs a new one afterwards; an unscrewed vent stays unscrewed.
+- **Pushing out.** From below, a hatch or vent that is shut, or was never opened from above, gets one push with a 40 % chance; a vent also needs the screwdriver. Getting out this way does not open it from above. A failure shuts it from below for the rest of the season. From above a new stick still opens it, unless snow or water lies on it.
+- **Drought.** Every other summer on average, for its last 10 days. Every lake shrinks by about a third. Each drought has a 45 % chance of exposing a rare extra hatch or vent on the bed of any lake, on top of the 4–6. When the lake returns it counts as flooded; it stays there, and shows again in later droughts.
+- **Extreme weather, visuals only.** One event on a random day of each season, lasting 8–12 real minutes: a storm in spring and autumn, a heatwave in summer, a blizzard in winter. It does no damage until Phase 11.
 - **Snapped stick.** If the player climbed down a hatch in extreme weather and is still below 5 minutes later with the weather still going, there is a 10 % chance the stick snaps and shuts the hatch.
-- **Season drift is 3×** while below; the day counter keeps normal speed.
+- **Season drift is 3×** while below; the day counter keeps normal speed. The extra waits while extreme weather blows.
 
-**Landmarks.** About half the entrances stand by a large one (ruins, a full stone circle) and the rest by a small one (a single standing stone, a collapsed shack). About as many landmarks again stand where there is no entrance.
+**Landmarks.** About half the entrances stand by a large one (ruins, a full stone circle) and the rest by a small one (an abandoned camp, a collapsed shack). The landmark is 15–30 tiles away, just off screen; the lift has one too. As many again stand where there is no entrance, spread evenly: any dry land but beach, at least 300 tiles from every entrance and each other.
 
 **Stages** — each tested before the next.
 1. **Transition (built).** Give both states an arrival tile (generalising `SpawnOverride`), swap through the `requestState` mailbox, and add a debug button to change worlds. Runs start on the surface; scenarios still default to the maze. `OverworldState` must also handle player events: today a blackout on the surface would teleport the player to a random room on the next descent.
 2. **Placement, data only (built).** An `Entrance` has a kind, tile and footprint, chosen once per island from the rules above as a pure function of the seed; chunks keep props off it. The bounds of the eligible land are scaled to the 250×150 maze, then snapped to the nearest unradiated room clear of the shifting strips (~300 of 550 rooms). The snap is typically 5 cells but up to 23 above a strip, so entrances are not placed there. Existing seeds keep their mazes. Phase 8 must keep these rooms clear when it widens the strips. The debug map shows the sites.
 3. **The four entrances (built).** Discovery, the lock, Lisa's prompt, sticks, the screwdriver, both bars, and going down and up through each type. `O` widens from "open cupboard" to "interact". Climb, fall and lift ride reuse the walk frames, with one or two generated frames at most: usable for testing, not polished. The lift, ladder and screwdriver come from the packs; the hatch, vent, sinkhole and stick are drawn by `tools/build_entrances_sheet.py`, and no climbing frames were generated.
-4. **Seasons.** Snow, flood, the push for season-shut entrances (the push itself is built), drought, basic extreme weather and the stick snap.
-5. **Landmarks.** Large, small and the empty ones.
-6. **Drift and maps.** 3× drift, the growth anchors recorded in `Run` (the curve itself is Phase 8), and entrances on crafted maps. Then update `CLAUDE.md`.
+4. **Seasons (built).** Snow, flood, the push for season-shut entrances, drought, basic extreme weather and the stick snap.
+5. **Landmarks (built).** Large, small and the empty ones. The camp and shack come from the packs; the ruins and the circle are drawn by `tools/build_landmarks_sheet.py`.
+6. **Drift and maps (built).** 3× drift, the growth anchors recorded in `Run` (the curve itself is Phase 8), and entrances on crafted maps.
 
 **Known limits.** Day 10 is about two and a half real hours in and sleep only arrives in Phase 7, so play-test with `--day 10`. The lift is the one exit no season can shut; once it needs power, a player can be sealed in. The maze still wraps, so its west edge leads to its east edge.
 
