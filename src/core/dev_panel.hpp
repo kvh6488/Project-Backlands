@@ -61,6 +61,13 @@ public:
   bool triggerEndTrip() const { return m_triggerEndTrip; }
   void clearEndTrip() { m_triggerEndTrip = false; }
 
+  // Both states: go to the other world's spawn, skipping the entrances; and
+  // fill the bars and hand over sticks and a screwdriver.
+  bool triggerSwitchWorld() const { return m_triggerSwitchWorld; }
+  void clearSwitchWorld() { m_triggerSwitchWorld = false; }
+  bool triggerKit() const { return m_triggerKit; }
+  void clearKit() { m_triggerKit = false; }
+
   // Polled and cleared by OverworldState.
   bool triggerNewIsland() const { return m_triggerNewIsland; }
   void clearNewIsland() { m_triggerNewIsland = false; }
@@ -110,6 +117,8 @@ protected:
   bool m_triggerMagicBookSpawn = false;
   bool m_triggerForceTrip = false;
   bool m_triggerEndTrip = false;
+  bool m_triggerSwitchWorld = false;
+  bool m_triggerKit = false;
   bool m_triggerNewIsland = false;
   bool m_triggerRemoveProp = false;
   bool m_triggerSetYearDay = false;

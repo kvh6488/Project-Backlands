@@ -4,6 +4,15 @@
 #include "render/draw_queue.hpp"
 #include <raylib.h>
 
+// How a trip through an entrance bends the ordinary sprite (states/travel.hpp).
+// The default leaves it as it is.
+struct PlayerPose {
+  float sink = 0.0f;  // share of the sprite below ground, cut off at the feet
+  float lift = 0.0f;  // canvas px above where the player stands
+  float scale = 1.0f; // the one break of the 2x rule: a figure falling away
+  float spin = 0.0f;  // degrees
+};
+
 // ============================================================================
 // PlayerRenderer Class
 // ============================================================================
@@ -25,7 +34,11 @@ public:
 
   // Advance the animation timer and frame index based on player state.
   // Called once per frame from Application::update().
-  void update(float dt, const Player &player);
+  void update(float dt, const Player &player) { animate(dt, player.isMoving()); }
+  // The same, for a walk the player is not doing under their own steam.
+  void animate(float dt, bool walking);
+  // Stays until it is set again.
+  void setPose(const PlayerPose &pose) { m_pose = pose; }
 
   // True once per walk frame advanced, then cleared - a step for StepEffects.
   // Every frame, not only the two foot-down ones: the cycle covers ~3 tiles
@@ -51,6 +64,7 @@ private:
 
   Texture2D m_playerTexture;
   const Player *m_subject = nullptr; // bound by collect()
+  PlayerPose m_pose;
 
   // --- Animation State ---
   int m_currentFrame;    // Current frame index in the walk cycle (0–3)

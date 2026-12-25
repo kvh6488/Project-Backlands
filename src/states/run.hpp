@@ -15,7 +15,7 @@
 // One run is one life: Day 0 to death. The states are only ways of looking at
 // it: MazeState and OverworldState come and go, while the seed, the clock, the
 // player and BOTH WORLDS stay here. Application owns the Run and every state
-// borrows it, so a world transition (Phase 6) destroys a view, never a world -
+// borrows it, so a world transition destroys a view, never a world -
 // the tree felled on the surface is still felled after a trip below.
 //
 // A state places the player in its world with Player::teleport - it never
@@ -41,22 +41,54 @@ struct Run {
   // One random stream per gameplay system (core/rng.hpp).
   rng::Streams streams;
 
+  // The maze needs the island first: where its entrances stand decides which
+  // rooms they come out in.
   Underworld &underworld() {
-    if (!m_underworld)
-      m_underworld = std::make_unique<Underworld>(seed);
+    if (!m_underworld) {
+      const Overworld &above = overworld();
+      m_underworld = std::make_unique<Underworld>(
+          seed, entrances::landingWishes(above.island(), above.entrances(),
+                                         Underworld::kWidth, Underworld::kHeight));
+    }
     return *m_underworld;
   }
   Overworld &overworld() {
-    if (!m_overworld)
+    if (!m_overworld) {
       m_overworld = std::make_unique<Overworld>(seed);
+      m_overworld->setDay(calendar.day());
+    }
     return *m_overworld;
   }
+
+  // --- What opens the maze, and what starts it growing (wilderness 4.2) ---
+  // Entrances can be seen from Day 0 and opened from this day on.
+  static constexpr int kUnlockDay = 10;
+  bool entrancesUnlocked() const { return calendar.day() >= kUnlockDay; }
+  // The day the maze began to stir: entrances unlocked AND one discovered,
+  // whichever came later. -1 until then. Phase 8's curve starts here.
+  int stirDay = -1;
+  // The day the player first went below. -1 until then.
+  int entryDay = -1;
+
+  // Things said once per run, not once per visit to a world.
+  bool saidLisa = false;
+  bool saidDarkCorridor = false;
 
   // One tick of run time. Every state calls this exactly once per update, so
   // the clock runs at one rate in both worlds. Anything that must carry on
   // whichever world the player is in belongs here, not in a state's update.
   // `ticks` is only ever above 1 for the debug panel's clock speed.
-  void advance(int ticks = 1) { calendar.advance(ticks); }
+  void advance(int ticks = 1) {
+    calendar.advance(ticks);
+    if (!m_overworld)
+      return;
+    m_overworld->setDay(calendar.day());
+    if (stirDay < 0 && entrancesUnlocked()) {
+      for (const Entrance &e : m_overworld->entrances())
+        if (e.discovered)
+          stirDay = calendar.day();
+    }
+  }
 
   // Swaps in the worlds of another seed, keeping the player and the clock.
   // Only the surface's debug "new island" button does this. The island is
@@ -68,6 +100,8 @@ struct Run {
     if (m_overworld)
       *m_overworld = Overworld(newSeed);
     m_underworld.reset();
+    stirDay = entryDay = -1;
+    saidLisa = false;
   }
 
   // The clock's half of a state's snapshot - the same in both worlds.

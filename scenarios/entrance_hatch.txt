@@ -1,0 +1,26 @@
+# Down a hatch and back up the same one: pry it (one stick, half the stamina
+# bar), climb in, come out at a ladder, climb up. The second stick stays in
+# the bag the whole way round.
+seed 1
+world overworld
+spawn 1236 1733
+day 10
+give STICK 2
+
+checkpoint shut
+press O
+wait 5
+checkpoint pried
+press O
+wait 55
+checkpoint sinking          # half into the shaft
+wait 100
+checkpoint ladder           # the maze, partway down
+wait 60
+checkpoint below
+press O
+wait 60
+checkpoint climbing
+wait 150
+checkpoint back             # same tile as "shut", hatch still open
+end

@@ -9,7 +9,7 @@ ItemDefinition ItemDatabase::m_fallbackDef = {
 
 void ItemDatabase::init() {
   // Determine the max enum value we need to store.
-  m_definitions.resize(10); // NONE = 0, up to MAGIC_BOOK_OF_MAPS = 9
+  m_definitions.assign(ITEM_TYPE_COUNT, m_fallbackDef);
 
   // NONE
   m_definitions[(int)ItemType::NONE] = {"None",       "", false, false,
@@ -93,6 +93,30 @@ void ItemDatabase::init() {
       1,
       grid::srcTile(3, 6), // was y = 97: one row off, straddling two tiles
       UiTexture::RITUAL};
+
+  // STICK
+  m_definitions[(int)ItemType::STICK] = {
+      "Stick", "A sturdy branch. Could prop something open.",
+      false,   true,
+      false,   4,
+      grid::srcTile(0, 0),
+      UiTexture::ENTRANCES};
+
+  // SCREWDRIVER
+  m_definitions[(int)ItemType::SCREWDRIVER] = {
+      "Screwdriver", "Old, but the tip is good.",
+      false,         true,
+      false,         1,
+      grid::srcTile(1, 0),
+      UiTexture::ENTRANCES};
+
+  // The maze ends of the entrances: fixtures, drawn by EntranceRenderer.
+  for (ItemType fixture :
+       {ItemType::LADDER, ItemType::VENT_DUCT, ItemType::LIFT_DOOR}) {
+    m_definitions[(int)fixture] = {
+        "Way up", "Leads back to the surface.", false, false, false, 1,
+        {0, 0, 0, 0}, UiTexture::ENTRANCES};
+  }
 }
 
 const ItemDefinition &ItemDatabase::getDef(ItemType type) {

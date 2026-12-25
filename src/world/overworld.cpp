@@ -1,11 +1,13 @@
 #include "world/overworld.hpp"
 #include "core/grid.hpp"
 #include "world/shoreline.hpp"
+#include <algorithm>
 #include <cstdlib>
 #include <deque>
 
 Overworld::Overworld(uint32_t seed, const IslandConfig &cfg)
     : World(cfg.size, cfg.size, grid::CELL), m_island(seed, cfg), m_climate(m_island),
+      m_entrances(entrances::place(m_island)),
       m_chunksAcross(cfg.chunksAcross()) {}
 
 int Overworld::chunkKey(int cx, int cy) const {
@@ -137,6 +139,10 @@ Overworld::Chunk Overworld::build(int cx, int cy) const {
     int tx = ox + lx, ty = oy + ly;
     if (std::abs(tx - sx) <= kSpawnClearance &&
         std::abs(ty - sy) <= kSpawnClearance)
+      continue;
+    if (std::any_of(m_entrances.begin(), m_entrances.end(), [&](const Entrance &e) {
+          return e.keepsClear(tx, ty);
+        }))
       continue;
     uint8_t variant = 0;
     PropType type = rollProp(c.biome[ly * kChunk + lx], c.shade[ly * kChunk + lx],
@@ -292,17 +298,53 @@ int Overworld::prefetchAround(int x, int y, int radius, int budget) {
   return built;
 }
 
+int Overworld::entranceNear(int x, int y, int reach) const {
+  x = wrapX(x);
+  y = wrapY(y);
+  int best = -1, bestDistance = reach + 1;
+  for (size_t i = 0; i < m_entrances.size(); ++i) {
+    const int d = m_entrances[i].distanceTo(x, y);
+    if (d < bestDistance) {
+      best = (int)i;
+      bestDistance = d;
+    }
+  }
+  return best;
+}
+
 bool Overworld::isSolid(int x, int y) const {
-  return propIsSolid(propAt(x, y)) || getItem(x, y) != ItemType::NONE;
+  if (propIsSolid(propAt(x, y)) || m_items.count(tileIndex(x, y)))
+    return true;
+  const int e = entranceNear(x, y, 0);
+  return e >= 0 && footprintOf(m_entrances[e].type).solid;
+}
+
+// The hash first: it rules out all but one tile in kStickRarity without
+// touching a chunk.
+bool Overworld::looseStick(int x, int y) const {
+  x = wrapX(x);
+  y = wrapY(y);
+  if (noise::hash(x, y, m_island.seed() ^ 0x571c45u) % kStickRarity != 0)
+    return false;
+  auto taken = m_takenSticks.find(tileIndex(x, y));
+  if (taken != m_takenSticks.end() && m_day < taken->second + kStickRegrowDays)
+    return false;
+  return biomeAt(x, y) == Biome::FOREST && propAt(x, y) == PropType::NONE &&
+         entranceNear(x, y, 0) < 0;
 }
 
 ItemType Overworld::getItem(int x, int y) const {
   auto it = m_items.find(tileIndex(x, y));
-  return it == m_items.end() ? ItemType::NONE : it->second;
+  if (it != m_items.end())
+    return it->second;
+  return looseStick(x, y) ? ItemType::STICK : ItemType::NONE;
 }
 
 void Overworld::setItem(int x, int y, ItemType type) {
   if (type == ItemType::NONE) {
+    // Clearing a tile takes the placed item if there is one, else the stick.
+    if (!m_items.count(tileIndex(x, y)) && looseStick(x, y))
+      m_takenSticks[tileIndex(x, y)] = m_day;
     m_items.erase(tileIndex(x, y));
     m_itemStates.erase(tileIndex(x, y));
   } else {
@@ -328,7 +370,8 @@ bool Overworld::findNearestEmptyItemCell(int startX, int startY, int maxRadius,
   while (!q.empty()) {
     Node n = q.front();
     q.pop_front();
-    if (!isSolid(n.x, n.y) && !isWater(biomeAt(n.x, n.y))) {
+    if (!isSolid(n.x, n.y) && getItem(n.x, n.y) == ItemType::NONE &&
+        entranceNear(n.x, n.y, 0) < 0 && !isWater(biomeAt(n.x, n.y))) {
       outX = n.x;
       outY = n.y;
       return true;

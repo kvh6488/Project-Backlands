@@ -7,19 +7,28 @@
 // Forward declaration if we ever need the Application to be passed down
 class Application;
 
-// A dev-only start tile (the --headless `spawn` line), so a scenario can begin
-// where the thing under test is instead of scripting a walk there. Passed as
-// a nullable pointer; null = the world's own spawn.
-struct SpawnOverride {
-  int x, y;
+// Where a state puts the player when it takes over.
+//   SPAWN     the world's own start: a new run, or the debug world switch
+//   TILE      a dev-only start tile (the --headless `spawn` line), so a
+//             scenario can begin where the thing under test is
+//   ENTRANCE  through entrance `entrance` (an index into
+//             Overworld::entrances), playing the second half of the trip
+struct Arrival {
+  enum class At { SPAWN, TILE, ENTRANCE };
+  At at = At::SPAWN;
+  int x = 0, y = 0;
+  int entrance = -1;
+
+  static Arrival tile(int x, int y) { return {At::TILE, x, y, -1}; }
+  static Arrival through(int entrance) { return {At::ENTRANCE, 0, 0, entrance}; }
 };
 
 // ============================================================================
 // GameState — one screen's worth of game logic
 // ============================================================================
 // Application owns exactly one GameState at a time and drives it through
-// update/render. MazeState is the only concrete state today; the main menu
-// and death screen are Phase 4.
+// update/render. MazeState and OverworldState hand over to each other through
+// the mailbox below; the main menu and death screen are Phase 7.
 //
 // TRANSITIONS ARE A MAILBOX, NOT A CALL.
 // A state never swaps itself out. It raises a request (requestState /

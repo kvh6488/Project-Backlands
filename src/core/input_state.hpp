@@ -32,7 +32,7 @@ struct InputState {
   bool door2 = false;           // L
   bool pickup = false;          // P
   bool toggleInventory = false; // I
-  bool openCupboard = false;    // O
+  bool interact = false;        // O: cupboards, hatches, ladders, lifts
   bool use = false;             // U
   bool place = false;           // Q
   bool toggleFullscreen = false; // F11
@@ -62,7 +62,7 @@ inline InputState pollHardwareInput() {
   in.door2 = IsKeyPressed(KEY_L);
   in.pickup = IsKeyPressed(KEY_P);
   in.toggleInventory = IsKeyPressed(KEY_I);
-  in.openCupboard = IsKeyPressed(KEY_O);
+  in.interact = IsKeyPressed(KEY_O);
   in.use = IsKeyPressed(KEY_U);
   in.place = IsKeyPressed(KEY_Q);
   in.toggleFullscreen = IsKeyPressed(KEY_F11);

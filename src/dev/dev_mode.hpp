@@ -14,19 +14,20 @@
 // option (the mingw-ship preset turns it off), which leaves all of dev/ and
 // ImGui out of the executable.
 //
-// --world overworld starts the run on the surface. A dev flag until Phase 6
-// gives the game a way up and down; --world maze (the default) is accepted
-// for symmetry.
+// --world maze starts the run below instead of on the surface, skipping the
+// walk to an entrance. --world overworld (the default) is accepted for
+// symmetry, and overrides a scenario's own default, which is the maze.
 //
 // --day N starts the run's clock on Day N (morning) instead of Day 0, to look
-// at a season without waiting for it: --day 0 is mid-spring, 10 mid-summer's
-// start, 30 the start of autumn, 60 midwinter.
+// at a season without waiting for it: --day 0 is mid-spring, 10 the first day
+// of summer (the maze entrances unlock), 30 the start of autumn, 60 midwinter.
 //
 // Header-only so no CMakeLists.txt source-list edits are needed.
 // ============================================================================
 
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 namespace devmode {
 
@@ -40,13 +41,14 @@ inline bool enabledFromArgs(int argc, char **argv) {
   return false;
 }
 
-inline bool overworldFromArgs(int argc, char **argv) {
+// The value of "--world": "maze", "overworld", or empty when not given.
+inline std::string worldFromArgs(int argc, char **argv) {
   for (int i = 1; i < argc - 1; ++i) {
     if (std::strcmp(argv[i], "--world") == 0) {
-      return std::strcmp(argv[i + 1], "overworld") == 0;
+      return argv[i + 1];
     }
   }
-  return false;
+  return "";
 }
 
 // The N of "--day N", or -1 when absent or not a non-negative integer.

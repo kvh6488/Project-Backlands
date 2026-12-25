@@ -1,0 +1,17 @@
+# Out from below through a hatch never opened from above: one push, 35 %
+# health and half the stamina bar. On this seed it gives; the second press is
+# on the surface, where the hatch has fallen shut again and wants a stick.
+seed 1
+world maze
+spawn 28 62
+day 10
+
+checkpoint shut
+press O
+wait 30
+checkpoint pushed
+wait 300
+press O
+wait 5
+checkpoint after
+end

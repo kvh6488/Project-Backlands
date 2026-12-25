@@ -2,6 +2,7 @@
 #include "world/maze.hpp"
 #include <map>
 #include <random>
+#include <vector>
 
 // ============================================================================
 // ItemSpawner — Encapsulated Item Placement Logic
@@ -52,6 +53,11 @@ public:
   // Spawns the magic book of maps on a random table within a 20 tile radius of
   // origin. O(w*h) — it scans the whole grid to build the candidate list.
   BookSpawnResult spawnMagicBookOfMaps(Maze &maze, int originX, int originY);
+
+  // Puts a screwdriver in each of `count` random cupboards that stand clear
+  // of `zones`, so that no maze shift can destroy one.
+  void hideScrewdrivers(Maze &maze, int count,
+                        const std::vector<Maze::Room> &zones);
 
 private:
   std::mt19937 &m_rng;

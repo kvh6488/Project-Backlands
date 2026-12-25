@@ -63,14 +63,18 @@ Application::Application(const AppConfig &config)
   CraftingSystem::init();
 
   // 3. Set Initial State
-  SpawnOverride spawn{config.spawnX, config.spawnY};
-  const SpawnOverride *start = config.hasSpawnOverride ? &spawn : nullptr;
+  for (const auto &[type, count] : config.give) {
+    for (int i = 0; i < count; ++i)
+      m_run.player.addItem(type);
+  }
   if (config.startWorld == StartWorld::OVERWORLD) {
     m_currentState = std::make_unique<OverworldState>(
-        m_run, m_uiManager, *m_devPanel, m_capture, config.blitScale, start);
+        m_run, m_uiManager, *m_devPanel, m_capture, config.blitScale,
+        config.arrival);
   } else {
     m_currentState = std::make_unique<MazeState>(
-        m_run, m_uiManager, *m_devPanel, m_capture, config.blitScale, start);
+        m_run, m_uiManager, *m_devPanel, m_capture, config.blitScale,
+        config.arrival);
   }
   m_currentState->onEnter();
 }

@@ -42,7 +42,14 @@ TEST(CalendarTest, ADayIsFifteenMinutesOfTicks) {
   EXPECT_FLOAT_EQ(c.timeOfDay(), (float)Calendar::kStartHour);
 }
 
-// The earliest a maze entrance can open (Day 20) is mid-summer.
+TEST(CalendarTest, SeasonCountTellsOneWinterFromTheNext) {
+  EXPECT_EQ(onDay(0, 8.0f).seasonCount(), 0);
+  EXPECT_EQ(onDay(9, 23.0f).seasonCount(), 0);
+  EXPECT_EQ(onDay(10, 0.0f).seasonCount(), 1);
+  EXPECT_EQ(onDay(130, 0.0f).seasonCount(), onDay(50, 0.0f).seasonCount() + 4);
+}
+
+// Day 20 is mid-summer, ten days after the first maze entrance can open.
 TEST(CalendarTest, DayTwentyIsMidSummerAndWinterStartsOnDayFifty) {
   EXPECT_EQ(onDay(20, 0.0f).season(), Season::SUMMER);
   EXPECT_NEAR(onDay(20, 0.0f).yearDay(), 30.0, 1e-9);

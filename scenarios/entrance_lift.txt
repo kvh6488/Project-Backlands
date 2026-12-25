@@ -1,0 +1,20 @@
+# The lift down and up: it needs nothing. Doors open, walk in, turn, shut.
+seed 1
+world overworld
+spawn 2764 2373
+day 10
+
+checkpoint shut
+press O
+wait 24
+checkpoint doors_open
+wait 40
+checkpoint inside
+wait 150
+checkpoint walking_out
+wait 90
+checkpoint below
+press O
+wait 300
+checkpoint back
+end

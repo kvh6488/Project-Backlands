@@ -113,6 +113,9 @@ public:
     j.field("facing", t.facing);
     j.field("mushroomEffect", t.mushroomEffect);
     j.field("passingOut", t.passingOut);
+    j.field("health", t.health);
+    j.field("stamina", t.stamina);
+    j.field("travelling", t.travelling);
     j.endObject();
 
     j.key("camera");
@@ -163,6 +166,25 @@ public:
       j.value(w.y);
       j.endArray();
       j.field("type", w.type);
+      j.endObject();
+    }
+    j.endArray();
+
+    j.field("entrancesUnlocked", t.entrancesUnlocked);
+    j.field("stirDay", t.stirDay);
+    j.field("entryDay", t.entryDay);
+    j.key("entrances");
+    j.beginArray();
+    for (const Telemetry::EntranceInfo &e : t.entrances) {
+      j.beginObject();
+      j.field("type", e.type);
+      j.key("cell");
+      j.beginArray(true);
+      j.value(e.x);
+      j.value(e.y);
+      j.endArray();
+      j.field("discovered", e.discovered);
+      j.field("opened", e.opened);
       j.endObject();
     }
     j.endArray();

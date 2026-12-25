@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/input_state.hpp"
+#include "entities/vitals.hpp"
 #include "world/maze.hpp"
 #include "world/world.hpp"
 #include "raylib.h"
@@ -59,7 +60,12 @@ public:
   int getAvailableDoors(const Maze& maze) const;
 
   // --- Inventory System ---
-  void pickupItem(World &world);
+  // Picks up the first item within a tile. False if there was none or no room.
+  bool pickupItem(World &world);
+  // One of `type` into the bag, stacking first. False if the bag is full.
+  bool addItem(ItemType type);
+  // Takes one of `type` out of the bag, wherever it is. False if there is none.
+  bool removeItem(ItemType type);
   void dropItem(World &world, int slotIndex);
   void consumeItem(int slotIndex);
   void destroyItem(int slotIndex);
@@ -102,6 +108,15 @@ public:
   bool hasPickedUpMagicBook() const { return m_hasPickedUpMagicBook; }
 
   void teleport(Vector2 newPos, AreaState newState);
+  // Turns the player without moving - for the walk through an entrance.
+  void face(FacingDirection d) { m_facingDirection = d; }
+
+  Vitals &vitals() { return m_vitals; }
+  const Vitals &vitals() const { return m_vitals; }
+
+  // Makes a map blank again, so that using it draws it afresh. For one that
+  // was made where there is nothing to draw.
+  void blankMap(int mapId);
 
 private:
   std::array<InventorySlot, INVENTORY_SLOTS> m_inventory;
@@ -111,6 +126,7 @@ private:
   float m_speed;      // Movement speed in pixels per second
   float m_radius;     // Size of the player for the Circle Hitbox
 
+  Vitals m_vitals;
   AreaState m_areaState;
   FacingDirection m_facingDirection; // Which direction the player sprite faces
   bool m_isMoving;                   // True when velocity is non-zero this frame

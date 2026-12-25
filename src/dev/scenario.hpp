@@ -12,6 +12,7 @@
 //   world overworld      start world: maze (default) or overworld
 //   spawn 3060 1536      start on this tile, not the world's spawn
 //   day 60 [12]          start the clock on run day 60 (at hour 12; else 8)
+//   give STICK [2]       start with items in the bag; one line per item type
 //   window 1280 720      pin the window (default 1280x720)
 //   scale 1.5            blit scale: one of 1 1.5 2 3 (default 1.5)
 //   wait N               N idle ticks
@@ -36,12 +37,14 @@
 // ============================================================================
 
 #include "core/render_settings.hpp"
+#include "items/item.hpp"
 
 #include <cctype>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace scenario {
@@ -64,6 +67,7 @@ struct Scenario {
   bool hasDay = false;
   int day = 0;
   float hour = 8.0f; // Calendar::kStartHour
+  std::vector<std::pair<ItemType, int>> give;
   int windowW = 1280;
   int windowH = 720;
   float blitScale = RenderSettings{}.blitScale;
@@ -175,6 +179,17 @@ inline bool parseText(const std::string &text, Scenario &out,
           return fail("day's hour must be in [0, 24)");
       }
       out.hasDay = true;
+      continue;
+    }
+    if (op == "GIVE") {
+      int count = 1;
+      const ItemType type =
+          argc(1) || argc(2) ? itemTypeFromId(upper(tok[1])) : ItemType::NONE;
+      if (type == ItemType::NONE)
+        return fail("give takes an item name (e.g. STICK) and an optional count");
+      if (argc(2) && (!parseInt(tok[2], count) || count <= 0))
+        return fail("give's count must be a positive integer");
+      out.give.push_back({type, count});
       continue;
     }
     if (op == "WINDOW") {

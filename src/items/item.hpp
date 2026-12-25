@@ -24,7 +24,17 @@ enum class ItemType : int {
   PAPER = 5,
   PENCIL = 6,
   MAP = 7,
-  MAGIC_BOOK_OF_MAPS = 9
+  MAGIC_BOOK_OF_MAPS = 9,
+
+  STICK = 10,       // props a hatch open
+  SCREWDRIVER = 11, // opens a ventilation stack from above; never used up
+
+  // --- The maze end of an entrance (world/entrances.hpp). Fixtures, not
+  // things to carry. The cell's item state is the entrance's index + 1; a
+  // lift is three cells wide and only its middle one carries a state. ---
+  LADDER = 12,
+  VENT_DUCT = 13,
+  LIFT_DOOR = 14
 };
 
 // Stable identifier for logs and telemetry - the enumerator's own name, not
@@ -41,8 +51,23 @@ inline const char *itemTypeId(ItemType type) {
   case ItemType::PENCIL: return "PENCIL";
   case ItemType::MAP: return "MAP";
   case ItemType::MAGIC_BOOK_OF_MAPS: return "MAGIC_BOOK_OF_MAPS";
+  case ItemType::STICK: return "STICK";
+  case ItemType::SCREWDRIVER: return "SCREWDRIVER";
+  case ItemType::LADDER: return "LADDER";
+  case ItemType::VENT_DUCT: return "VENT_DUCT";
+  case ItemType::LIFT_DOOR: return "LIFT_DOOR";
   }
   return "UNKNOWN";
+}
+
+inline constexpr int ITEM_TYPE_COUNT = 15;
+
+// The inverse of itemTypeId; NONE for a name it does not know.
+inline ItemType itemTypeFromId(const std::string &id) {
+  for (int i = 1; i < ITEM_TYPE_COUNT; ++i)
+    if (id == itemTypeId((ItemType)i))
+      return (ItemType)i;
+  return ItemType::NONE;
 }
 
 // ============================================================================
@@ -57,7 +82,8 @@ enum class UiTexture : int {
   WORKSHOP_PROPS,// workshop_prop_icons.png - the paper and pencil, cut at
                  // native resolution from the pack's furniture sheet
   WORKSHOP_ICONS,// PostApoc_Workshop_Icons.png
-  RITUAL         // Spritesheet_TheDarkRitual_BigWander.png
+  RITUAL,        // Spritesheet_TheDarkRitual_BigWander.png
+  ENTRANCES      // entrances.png
 };
 
 // ============================================================================

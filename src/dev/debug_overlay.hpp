@@ -61,6 +61,9 @@ private:
   void drawCalendarSection(const Calendar &cal);
   void drawClimateSection(Player &player, Overworld &world, const Calendar &cal);
   void drawIslandSection(Player &player, Overworld &world);
+  void drawEntrancesSection(Player &player, Overworld &world, const Calendar &cal);
+  // The buttons both worlds have.
+  void drawTravelButtons(const char *otherWorld);
   void drawIslandMapSection(Player &player, Overworld &world, const Calendar &cal);
   void requestTeleport(int x, int y) {
     m_teleportX = x;

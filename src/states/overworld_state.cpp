@@ -1,4 +1,6 @@
 #include "states/overworld_state.hpp"
+#include "states/entrance_rules.hpp"
+#include "states/maze_state.hpp"
 #include "core/grid.hpp"
 #include "core/debug_log.hpp"
 #include "render/theme.hpp"
@@ -8,32 +10,43 @@
 OverworldState::OverworldState(Run &run, UIManager &uiManager,
                                DevPanel &devPanel, CaptureSink *capture,
                                float blitScale,
-                               const SpawnOverride *spawnOverride)
+                               Arrival arrival)
     : m_run(run), m_uiManager(uiManager), m_devPanel(devPanel),
       m_capture(capture), m_world(run.overworld()), m_player(run.player),
-      m_hasSpawnOverride(spawnOverride != nullptr),
-      m_spawnOverride(spawnOverride ? *spawnOverride : SpawnOverride{0, 0}) {
+      m_arrival(arrival) {
   m_renderSettings.blitScale = blitScale;
   debuglog::log("ISLAND", "seed %u: %d tiles across, %zu lakes, spawn (%d, %d)",
                 run.seed, m_world.getWidth(),
                 m_world.island().map().lakeLevel.size(), m_world.spawnX(),
                 m_world.spawnY());
+  for (const Entrance &e : m_world.entrances())
+    debuglog::log("ENTRANCE", "%-8s at (%d, %d), %s, %d tiles from the spawn",
+                  entranceId(e.type), e.x, e.y, biomeId(m_world.biomeAt(e.x, e.y)),
+                  (int)std::hypot(e.centreX() - m_world.spawnX(),
+                                  e.centreY() - m_world.spawnY()));
 }
 
 void OverworldState::placePlayer() {
-  int tx = m_hasSpawnOverride ? m_spawnOverride.x : m_world.spawnX();
-  int ty = m_hasSpawnOverride ? m_spawnOverride.y : m_world.spawnY();
-  const float cell = (float)grid::CELL;
+  int tx = m_world.spawnX(), ty = m_world.spawnY();
+  if (m_arrival.at == Arrival::At::TILE) {
+    tx = m_arrival.x;
+    ty = m_arrival.y;
+  } else if (m_arrival.at == Arrival::At::ENTRANCE) {
+    const Entrance &e = m_world.entrances()[m_arrival.entrance];
+    tx = e.arriveX();
+    ty = e.arriveY();
+    beginTravel(Travel::Half::ARRIVING, m_arrival.entrance, middleOf(tx, ty));
+  }
   // Place, never rebuild: the player belongs to the Run, bag and all.
-  m_player.teleport({tx * cell + cell / 2.0f, ty * cell + cell / 2.0f},
-                    AreaState::ROOM);
+  m_player.teleport(middleOf(tx, ty), AreaState::ROOM);
   m_devPanel.setSeed(m_run.seed);
   m_devPanel.markIslandMapDirty();
 }
 
 void OverworldState::regenerate(unsigned int seed) {
   m_run.reseed(seed); // m_world is replaced in place
-  m_hasSpawnOverride = false; // a dev start tile means nothing on a new island
+  m_arrival = {}; // a dev start tile means nothing on a new island
+  m_travel.end();
   placePlayer();
   debuglog::log("ISLAND", "regenerated: seed %u, spawn (%d, %d)", seed,
                 m_world.spawnX(), m_world.spawnY());
@@ -46,6 +59,7 @@ void OverworldState::onEnter() {
   m_playerRenderer.loadTextures();
   m_renderer.loadTextures();
   m_stepEffects.loadTextures();
+  m_entranceRenderer.loadTextures();
   placePlayer();
   updateCamera();
   m_screenTarget = LoadRenderTexture(m_canvas.width, m_canvas.height);
@@ -71,6 +85,16 @@ void OverworldState::update(float dt, const InputState &in) {
   if (m_devPanel.triggerSetYearDay()) {
     m_devPanel.clearSetYearDay();
     m_run.calendar.setYearDay(m_devPanel.requestedYearDay());
+  }
+
+  if (m_devPanel.triggerSwitchWorld()) {
+    m_devPanel.clearSwitchWorld();
+    requestState(std::make_unique<MazeState>(m_run, m_uiManager, m_devPanel,
+                                             m_capture, m_renderSettings.blitScale));
+  }
+  if (m_devPanel.triggerKit()) {
+    m_devPanel.clearKit();
+    giveKit(m_player);
   }
 
   if (in.toggleFullscreen) {
@@ -114,12 +138,21 @@ void OverworldState::update(float dt, const InputState &in) {
     }
   }
 
-  handleInput(in);
-  m_player.update(m_world, dt, in,
-                  !m_uiManager.isInventoryOpen() &&
-                      !m_uiManager.isFullscreenMapOpen());
-  m_playerRenderer.update(dt, m_player);
-  m_stepEffects.update(m_world, m_player, m_playerRenderer.pollFootfall(), dt,
+  if (!m_travel.active()) {
+    updateEntrances(in);
+  }
+  if (m_travel.active()) {
+    updateTravel(dt);
+  } else {
+    handleInput(in);
+    m_player.update(m_world, dt, in,
+                    !m_uiManager.isInventoryOpen() &&
+                        !m_uiManager.isFullscreenMapOpen());
+    m_playerRenderer.update(dt, m_player);
+  }
+  // Polled either way, but no prints from someone climbing or falling.
+  const bool footfall = m_playerRenderer.pollFootfall() && !m_travel.active();
+  m_stepEffects.update(m_world, m_player, footfall, dt,
                        m_run.calendar);
   updateCamera();
 
@@ -131,10 +164,140 @@ void OverworldState::update(float dt, const InputState &in) {
   m_world.retainAround(px, py, kRetainChunks);
   m_world.prefetchAround(px, py, kPrefetchChunks, 1);
 
-  // Player events (trip stages, maps) are maze-side: they stay raised until
-  // MazeState drains them.
+  drainPlayerEvents();
   m_totalTime += dt;
   m_uiManager.update(dt);
+}
+
+// ----------------------------------------------------------------------------
+// Entrances
+// ----------------------------------------------------------------------------
+void OverworldState::beginTravel(Travel::Half half, int entrance, Vector2 outside) {
+  Entrance &e = m_world.entrances()[entrance];
+  // Using one is finding it, even if the thought that marks a find is still
+  // waiting its turn behind another popup.
+  e.discovered = true;
+  int x = e.x, y = e.y;
+  m_world.nearestImage(outside, x, y);
+  const Vector2 inside = {(x + e.centreX() - e.x) * grid::CELL,
+                          (y + e.centreY() - e.y) * grid::CELL};
+  m_travel.begin(half, false, e.type, entrance, outside, inside);
+}
+
+void OverworldState::updateTravel(float dt) {
+  m_travel.tick(dt);
+  applyTravel(m_travel, m_player, m_playerRenderer, dt);
+  if (!m_travel.finished())
+    return;
+  if (m_travel.leaving()) {
+    // Building MazeState builds the maze itself on the first trip; the screen
+    // is black by now. Application swaps it in after this frame.
+    requestState(std::make_unique<MazeState>(
+        m_run, m_uiManager, m_devPanel, m_capture, m_renderSettings.blitScale,
+        Arrival::through(m_travel.entrance())));
+    return;
+  }
+  m_travel.end();
+}
+
+void OverworldState::updateEntrances(const InputState &in) {
+  if (m_uiManager.isInventoryOpen() || m_uiManager.isFullscreenMapOpen() ||
+      m_player.isPassingOut())
+    return;
+  const bool unlocked = m_run.entrancesUnlocked();
+  if (unlocked && !m_run.saidLisa && !m_uiManager.isBottomBusy()) {
+    m_run.saidLisa = true;
+    m_uiManager.say("Lisa hasn't been back in a while... "
+                    "maybe she got trapped down below.", 8.0f);
+  }
+
+  const Vector2 pos = m_player.getPosition();
+  const int px = m_world.toGridX(pos.x), py = m_world.toGridY(pos.y);
+  const int near = m_world.entranceNear(px, py, entrances::kDiscoverReach);
+  if (near < 0)
+    return;
+  Entrance &e = m_world.entrances()[near];
+  if (!e.discovered && !m_uiManager.isBottomBusy()) {
+    e.discovered = true;
+    m_uiManager.say("I wonder what is down there.");
+  }
+
+  if (e.type == EntranceType::SINKHOLE) {
+    const int d = e.distanceTo(m_world.wrapX(px), m_world.wrapY(py));
+    if (!unlocked) {
+      if (in.interact && d <= 1)
+        m_uiManager.say("The ground has sunk here. It's cracked right through.");
+      return;
+    }
+    // Over the edge, not merely on the crumbling rim.
+    int x = e.x, y = e.y;
+    m_world.nearestImage(pos, x, y);
+    const float dx = pos.x / grid::CELL - (x + 1.5f), dy = pos.y / grid::CELL - (y + 1.5f);
+    if (dx * dx + dy * dy < 1.0f)
+      beginTravel(Travel::Half::LEAVING, near, pos);
+    return;
+  }
+
+  if (e.distanceTo(m_world.wrapX(px), m_world.wrapY(py)) > 1)
+    return;
+  const bool goesIn = e.opened || e.type == EntranceType::LIFT;
+  if (!in.interact) {
+    const char *what = e.type == EntranceType::HATCH  ? "the hatch"
+                       : e.type == EntranceType::VENT ? "the vent"
+                                                      : "the lift";
+    m_uiManager.setPrompt(TextFormat(goesIn && unlocked ? "Press 'O' to go down %s"
+                                                        : "Press 'O' to open %s", what));
+    return;
+  }
+  e.discovered = true;
+  switch (tryFromAbove(e, m_player, unlocked)) {
+  case TryResult::LOCKED:
+    m_uiManager.say("It won't budge. I've no reason to go down there anyway.");
+    break;
+  case TryResult::NEEDS_STICK:
+    m_uiManager.say("It's stuck fast. A stick might pry it open.");
+    break;
+  case TryResult::NEEDS_SCREWDRIVER:
+    m_uiManager.say("Bolted shut. I'd need a screwdriver.");
+    break;
+  case TryResult::TOO_TIRED:
+    m_uiManager.say("I'm too worn out to pry this open. I need to stand and rest.");
+    break;
+  case TryResult::OPENED:
+    m_uiManager.say(e.type == EntranceType::HATCH ? "Got it. The stick is holding it open."
+                                                  : "That's the cover off.");
+    break;
+  case TryResult::GO_IN:
+    beginTravel(Travel::Half::LEAVING, near, pos);
+    break;
+  case TryResult::JAMMED:
+  case TryResult::PUSH_FAILED:
+    break; // only from below
+  }
+}
+
+// The maze-side events need their own answer up here, or they would stay
+// raised and go off on the next trip down.
+void OverworldState::drainPlayerEvents() {
+  showPlayerEvents(m_player, m_uiManager);
+  m_player.pollEventMushroomFullTripStarted(); // the book needs a table
+  if (m_player.pollEventPassOutComplete()) {
+    m_uiManager.say("What a trip, where am I?"); // where he fell
+  }
+  if (m_player.pollEventMapCrafted()) {
+    m_player.blankMap(m_player.getLastConsumedMapId());
+    m_uiManager.say("There's nothing to draw up here. I'll keep it blank.");
+  }
+  if (m_player.pollEventMapOpened()) {
+    m_uiManager.openFullscreenMap(m_player.getLastConsumedMapId());
+    if (m_uiManager.isInventoryOpen())
+      m_uiManager.toggleInventory();
+  }
+  if (m_player.pollEventMagicBookOpened()) {
+    m_uiManager.openFullscreenMap(-1);
+    if (m_uiManager.isInventoryOpen())
+      m_uiManager.toggleInventory();
+  }
 }
 
 void OverworldState::handleInput(const InputState &in) {
@@ -174,6 +337,7 @@ void OverworldState::render(const InputState &in) {
   BeginMode2D(m_camera);
   m_renderer.renderTerrain(m_world, m_camera, m_canvas, m_totalTime, m_run.calendar);
   m_stepEffects.drawFlat();
+  m_entranceRenderer.drawFlat(m_world, m_camera, m_run.entrancesUnlocked());
 
   ViewBounds view = ViewBounds::fromCamera(m_world, m_camera, m_canvas);
   // Props rooted below the screen still reach up into it.
@@ -184,6 +348,8 @@ void OverworldState::render(const InputState &in) {
   m_stepEffects.collect(m_drawQueue);
   m_itemRenderer.collect(m_world, m_camera, m_canvas, AreaState::ROOM,
                          m_drawQueue);
+  m_entranceRenderer.setLiftDoors(m_travel.entrance(), m_travel.liftDoors());
+  m_entranceRenderer.collect(m_world, m_camera, m_drawQueue);
   m_renderer.setFocus(m_player.getPosition());
   m_renderer.collect(m_world, m_camera, m_canvas, m_run.calendar, m_drawQueue);
   m_drawQueue.flush();
@@ -201,6 +367,7 @@ void OverworldState::render(const InputState &in) {
   Rectangle dest = {0.0f, 0.0f, m_canvas.width * scale, m_canvas.height * scale};
   DrawTexturePro(m_screenTarget.texture, src, dest, {0.0f, 0.0f}, 0.0f, WHITE);
 
+  drawBlackout(m_player, m_travel);
   m_uiManager.render(m_player, m_world, m_itemRenderer, false, m_totalTime, in);
   m_devPanel.render(m_player, m_world, m_run.calendar, m_renderSettings,
                         m_uiManager.getUIScale());
@@ -219,14 +386,13 @@ void OverworldState::snapshot(Telemetry &out) const {
   out.playerCellX = m_world.toGridX(pos.x);
   out.playerCellY = m_world.toGridY(pos.y);
   out.areaState = "SURFACE";
-  switch (m_player.getFacingDirection()) {
-  case FacingDirection::UP: out.facing = "UP"; break;
-  case FacingDirection::DOWN: out.facing = "DOWN"; break;
-  case FacingDirection::LEFT: out.facing = "LEFT"; break;
-  case FacingDirection::RIGHT: out.facing = "RIGHT"; break;
-  }
-  out.mushroomEffect = m_player.getMushroomEffectStrength();
-  out.passingOut = m_player.isPassingOut();
+  snapshotPlayer(m_player, m_travel, out);
+  out.entrancesUnlocked = m_run.entrancesUnlocked();
+  out.stirDay = m_run.stirDay;
+  out.entryDay = m_run.entryDay;
+  out.entrances.clear();
+  for (const Entrance &e : m_world.entrances())
+    out.entrances.push_back({entranceId(e.type), e.x, e.y, e.discovered, e.opened});
 
   const Vector2 topLeft = GetScreenToWorld2D({0.0f, 0.0f}, m_camera);
   const Vector2 bottomRight = GetScreenToWorld2D(m_canvas.size(), m_camera);
@@ -241,14 +407,6 @@ void OverworldState::snapshot(Telemetry &out) const {
   out.inventoryOpen = m_uiManager.isInventoryOpen();
   out.cupboardOpen = false;
   out.fullscreenMapOpen = m_uiManager.isFullscreenMapOpen();
-  out.inventory.clear();
-  const auto &bag = m_player.getInventory();
-  for (int i = 0; i < (int)bag.size(); ++i) {
-    if (bag[i].type != ItemType::NONE) {
-      out.inventory.push_back({i, itemTypeId(bag[i].type), bag[i].count});
-    }
-  }
-
   // Items in the canvas rect; on the surface nothing hides them.
   out.visibleItems.clear();
   const int cell = m_world.getCellSize();

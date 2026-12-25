@@ -24,8 +24,9 @@ int main(int argc, char **argv) {
   // Without --dev the debug overlay is unreachable, so the game plays exactly
   // as a player would meet it. See dev/dev_mode.hpp.
   const bool devMode = devmode::enabledFromArgs(argc, argv);
-  if (devmode::overworldFromArgs(argc, argv)) {
-    cfg.startWorld = StartWorld::OVERWORLD;
+  const std::string world = devmode::worldFromArgs(argc, argv);
+  if (world == "maze") {
+    cfg.startWorld = StartWorld::MAZE;
   }
   cfg.startDay = devmode::startDayFromArgs(argc, argv);
 
@@ -57,16 +58,17 @@ int main(int argc, char **argv) {
   }
   if (sc.world == "OVERWORLD") {
     cfg.startWorld = StartWorld::OVERWORLD;
-  } else if (sc.world == "MAZE") {
-    cfg.startWorld = StartWorld::MAZE;
+  } else if (sc.world == "MAZE" || world.empty()) {
+    cfg.startWorld = StartWorld::MAZE; // a scenario's default, unlike a run's
   }
   if (sc.hasDay) {
     cfg.startDay = sc.day;
     cfg.startHour = sc.hour;
   }
-  cfg.hasSpawnOverride = sc.hasSpawn;
-  cfg.spawnX = sc.spawnX;
-  cfg.spawnY = sc.spawnY;
+  if (sc.hasSpawn) {
+    cfg.arrival = Arrival::tile(sc.spawnX, sc.spawnY);
+  }
+  cfg.give = sc.give;
   cfg.headless = true;
   cfg.windowW = sc.windowW;
   cfg.windowH = sc.windowH;

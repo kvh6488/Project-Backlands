@@ -2,6 +2,7 @@
 
 #include "world/calendar.hpp"
 #include "world/climate.hpp"
+#include "world/entrances.hpp"
 #include "world/generators/poisson.hpp"
 #include "world/island.hpp"
 #include "world/world.hpp"
@@ -75,6 +76,13 @@ struct Prop {
 // base temperature, and the Climate turns that plus a Calendar into degrees
 // and snow on the fly - so a chunk built in summer is still right in winter,
 // and every tree stands on the same tile all year.
+//
+// ENTRANCES to the maze (world/entrances.hpp) are placed once, when the island
+// is built; chunks only keep their props off them.
+//
+// LOOSE STICKS are not stored at all. Whether a forest tile has one is a hash
+// of the tile, and picking it up records the day; it is back kStickRegrowDays
+// later. They read as ordinary items through getItem.
 // ============================================================================
 class Overworld final : public World {
 public:
@@ -86,6 +94,10 @@ public:
   static constexpr float kPropSpacing = 2.0f;
   // Props keep this many tiles (Chebyshev) clear around the spawn.
   static constexpr int kSpawnClearance = 2;
+
+  // About one forest tile in this many has a loose stick.
+  static constexpr uint32_t kStickRarity = 115;
+  static constexpr int kStickRegrowDays = 3;
 
   const Island &island() const { return m_island; }
   const Climate &climate() const { return m_climate; }
@@ -119,6 +131,15 @@ public:
   bool removeProp(int x, int y);
   int changeCount() const { return (int)m_removedProps.size(); }
 
+  // --- Entrances to the maze ---
+  std::vector<Entrance> &entrances() { return m_entrances; }
+  const std::vector<Entrance> &entrances() const { return m_entrances; }
+  // Index of the nearest entrance within `reach` tiles of a tile, or -1.
+  int entranceNear(int x, int y, int reach) const;
+
+  // The run day, which decides what has grown back. Run::advance sets it.
+  void setDay(int day) { m_day = day; }
+
   // Drops cached chunks more than `radius` chunks (Chebyshev, wrap-aware)
   // from the chunk holding tile (x, y). They regenerate identically on demand.
   // Point sets are kept one chunk further, for the neighbour reads.
@@ -135,7 +156,8 @@ public:
   }
 
   // --- World contract ---
-  // Trees, pines and rocks block; so does any placed item. Water does not -
+  // Trees, pines and rocks block; so do entrances (but not a sinkhole) and
+  // any placed item, though not a loose stick. Water does not -
   // there is no swimming or boat yet, and the wrap-seam scenario has to walk
   // across open sea.
   bool isSolid(int x, int y) const override;
@@ -168,8 +190,12 @@ private:
   void applyChanges(int cx, int cy, Chunk &c) const;
   PropType rollProp(Biome b, uint8_t shade, int x, int y, uint8_t &variant) const;
 
+  bool looseStick(int x, int y) const;
+
   Island m_island;
   Climate m_climate;
+  std::vector<Entrance> m_entrances;
+  int m_day = 0;
   int m_chunksAcross;
 
   // A cache: filling it on a const query does not change what the world IS,
@@ -181,6 +207,9 @@ private:
   // The change record: tiles whose generated prop the player removed. Placed
   // props (a campfire, a shelter) will join it as a second map when they exist.
   std::unordered_set<int> m_removedProps;
+
+  // Loose sticks taken: tile -> the day it was picked up.
+  std::unordered_map<int, int> m_takenSticks;
 
   std::unordered_map<int, ItemType> m_items;
   std::unordered_map<int, int> m_itemStates;

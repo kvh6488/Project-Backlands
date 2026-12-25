@@ -133,6 +133,7 @@ void DebugOverlay::render(Player &player, Maze &maze, RenderSettings &settings,
   }
 
   panel(scale, [&]() {
+    drawTravelButtons("Go to the surface");
     drawWorldSection(maze);
     drawViewSection(settings);
     drawLightingSection(settings);
@@ -160,6 +161,7 @@ void DebugOverlay::render(Player &player, Overworld &world, const Calendar &cal,
   panel(scale, [&]() {
     drawCalendarSection(cal);
     drawClimateSection(player, world, cal);
+    drawEntrancesSection(player, world, cal);
     drawIslandSection(player, world);
     drawViewSection(settings);
     drawIslandMapSection(player, world, cal);
@@ -212,7 +214,7 @@ void DebugOverlay::drawWorldSection(Maze &maze) {
 
   ImGui::Spacing();
   char cmd[96];
-  snprintf(cmd, sizeof(cmd), "Backlands.exe --dev --seed %u", m_seed);
+  snprintf(cmd, sizeof(cmd), "Backlands.exe --dev --world maze --seed %u", m_seed);
   ImGui::TextDisabled("Reproduce this world:");
   ImGui::TextWrapped("%s", cmd);
   if (wideButton("Copy launch command")) {
@@ -395,7 +397,8 @@ void DebugOverlay::drawMinimapSection(Player &player, Maze &maze) {
   draw->AddCircleFilled(marker, 3.5f, IM_COL32(255, 60, 60, 255));
   draw->AddCircle(marker, 6.0f, IM_COL32(255, 60, 60, 120));
 
-  ImGui::TextDisabled("red you / green radiation / blue waste / purple book");
+  ImGui::TextDisabled("red you / orange ways up / green radiation");
+  ImGui::TextDisabled("blue waste / purple book");
   ImGui::TextDisabled("click to teleport");
 
   ImGui::Unindent();
@@ -491,6 +494,43 @@ void DebugOverlay::drawClimateSection(Player &player, Overworld &world,
   ImGui::Spacing();
 }
 
+void DebugOverlay::drawTravelButtons(const char *otherWorld) {
+  if (wideButton(otherWorld))
+    m_triggerSwitchWorld = true;
+  if (wideButton("Full bars, sticks and a screwdriver"))
+    m_triggerKit = true;
+}
+
+void DebugOverlay::drawEntrancesSection(Player &player, Overworld &world,
+                                        const Calendar &cal) {
+  if (!ImGui::CollapsingHeader("Maze entrances", ImGuiTreeNodeFlags_DefaultOpen)) {
+    return;
+  }
+  ImGui::Indent();
+  const int px = world.wrapX(world.toGridX(player.getPosition().x));
+  const int py = world.wrapY(world.toGridY(player.getPosition().y));
+  int i = 0;
+  for (const Entrance &e : world.entrances()) {
+    ImGui::PushID(i++);
+    // Lands on the tile the player would come up on.
+    if (ImGui::SmallButton("Go"))
+      requestTeleport(e.arriveX(), e.arriveY());
+    ImGui::PopID();
+    ImGui::SameLine();
+    ImGui::Text("%-8s %4d tiles  %s", entranceId(e.type),
+                (int)std::hypot(e.centreX() - px, e.centreY() - py),
+                e.opened ? "open" : e.discovered ? "found" : "");
+  }
+  // Year day 20 is run day 10; the clock only scrubs by the year.
+  if (cal.day() < 10 && wideButton("Skip to Day 10 (unlocks them)")) {
+    m_requestYearDay = 20.34f;
+    m_triggerSetYearDay = true;
+  }
+  drawTravelButtons("Go to the maze");
+  ImGui::Unindent();
+  ImGui::Spacing();
+}
+
 void DebugOverlay::drawIslandSection(Player &player, Overworld &world) {
   if (!ImGui::CollapsingHeader("Island", ImGuiTreeNodeFlags_DefaultOpen)) {
     return;
@@ -519,8 +559,7 @@ void DebugOverlay::drawIslandSection(Player &player, Overworld &world) {
 
   ImGui::Spacing();
   char cmd[96];
-  snprintf(cmd, sizeof(cmd), "Backlands.exe --dev --world overworld --seed %u",
-           m_seed);
+  snprintf(cmd, sizeof(cmd), "Backlands.exe --dev --seed %u", m_seed);
   ImGui::TextDisabled("Reproduce this island:");
   ImGui::TextWrapped("%s", cmd);
   if (wideButton("Copy launch command")) {
@@ -583,6 +622,14 @@ void DebugOverlay::drawIslandMapSection(Player &player, Overworld &world,
   ImDrawList *draw = ImGui::GetWindowDrawList();
   draw->AddRect(mapPos, ImVec2(mapPos.x + side, mapPos.y + side),
                 IM_COL32(70, 70, 82, 255));
+  // Entrances: a ringed dot, white until found, orange after.
+  for (const Entrance &e : world.entrances()) {
+    const ImVec2 at(mapPos.x + e.centreX() / world.getWidth() * side,
+                    mapPos.y + e.centreY() / world.getHeight() * side);
+    draw->AddCircleFilled(at, 4.5f, IM_COL32(20, 20, 24, 255));
+    draw->AddCircleFilled(at, 3.0f, e.discovered ? IM_COL32(255, 150, 40, 255)
+                                                 : IM_COL32(255, 255, 255, 255));
+  }
   draw->AddCircleFilled(marker, 3.5f, IM_COL32(255, 60, 60, 255));
   draw->AddCircle(marker, 6.0f, IM_COL32(255, 60, 60, 120));
 
@@ -669,6 +716,16 @@ void DebugOverlay::generateMap(Maze &maze, const RenderSettings &settings) {
           DrawRectangle(x - 1, y - 1, 3, 3, BLUE);
         }
       }
+    }
+  }
+
+  // The ways up, orange.
+  for (int y = 0; y < maze.getHeight(); ++y) {
+    for (int x = 0; x < maze.getWidth(); ++x) {
+      const ItemType item = maze.getItem(x, y);
+      if (item == ItemType::LADDER || item == ItemType::VENT_DUCT ||
+          item == ItemType::LIFT_DOOR)
+        DrawRectangle(x - 1, y - 1, 3, 3, ORANGE);
     }
   }
 

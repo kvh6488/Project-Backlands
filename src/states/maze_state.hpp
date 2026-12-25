@@ -6,9 +6,11 @@
 #include "ui/ui_manager.hpp"
 #include "entities/player.hpp"
 #include "render/player_renderer.hpp"
+#include "render/entrance_renderer.hpp"
 #include "render/item_renderer.hpp"
 #include "raylib.h"
 #include "states/game_state.hpp"
+#include "states/state_common.hpp"
 #include "states/run.hpp"
 #include "world/maze.hpp"
 #include "world/underworld.hpp"
@@ -22,12 +24,12 @@ public:
   // capture is the headless harness's hook set (null in the shipping game);
   // blitScale pins the canvas size so a scripted run's screenshots stay
   // diffable.
-  // spawnOverride: see game_state.hpp. The area (room or corridor) follows
-  // the cell it names.
+  // arrival: see game_state.hpp. For a TILE the area (room or corridor)
+  // follows the cell it names.
   MazeState(Run &run, UIManager &uiManager, DevPanel &devPanel,
             CaptureSink *capture = nullptr,
             float blitScale = RenderSettings{}.blitScale,
-            const SpawnOverride *spawnOverride = nullptr);
+            Arrival arrival = {});
   ~MazeState() override;
 
   void onEnter() override;
@@ -36,8 +38,9 @@ public:
   void render(const InputState &in) override;
   void snapshot(Telemetry &out) const override;
 
-  // Puts the Run's player at the maze's spawn. The part of onEnter a test can
-  // run without a window.
+  // Puts the Run's player where the arrival says, and starts the trip in if it
+  // was through an entrance. The part of onEnter a test can run without a
+  // window.
   void placePlayer();
   // Shifts the maze under the player and refreshes the cached maps - the
   // entry point the debug panel's button goes through.
@@ -46,6 +49,10 @@ public:
 
 private:
   void handleInput(const InputState &in);
+  // Offers the ladder, duct or lift beside the player, and takes it on O.
+  void useWayUp(const InputState &in);
+  // One tick of the walk through an entrance, and the state switch at its end.
+  void updateTravel(float dt);
 
   // Mouse arrives in window pixels; the scene camera thinks in canvas pixels.
   Vector2 windowToCanvas(Vector2 p) const {
@@ -74,8 +81,8 @@ private:
   Underworld &m_underworld; // m_run.underworld()
   Maze &m_maze;             // m_underworld.maze()
   Player &m_player; // m_run.player
-  bool m_hasSpawnOverride;
-  SpawnOverride m_spawnOverride;
+  Arrival m_arrival;
+  Travel m_travel;
   // Scene camera, in CANVAS space: zoom pinned at 1.0, offset = canvas centre.
   Camera2D m_camera{};
   // Canvas = window / blitScale, recomputed each tick (the window resizes).
@@ -83,6 +90,7 @@ private:
   MazeRenderer m_renderer;
   ItemRenderer m_itemRenderer;
   PlayerRenderer m_playerRenderer;
+  EntranceRenderer m_entranceRenderer;
   DrawQueue m_drawQueue; // the Y-sorted pass: player + furniture
 
   // --- Visual Effects ---
@@ -110,7 +118,6 @@ private:
   Vector2 computeTripFollowOffset() const;
 
   // --- State flags for Popups ---
-  bool m_hasSeenCorridorPopup = false;
   bool m_inRadiationZone = false;
   bool m_isDroppingItem = false;
 };

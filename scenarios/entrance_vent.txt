@@ -1,0 +1,22 @@
+# Down a ventilation stack with the screwdriver, which is kept, and back up.
+seed 1
+world overworld
+spawn 2116 2797
+day 10
+give SCREWDRIVER
+
+checkpoint shut
+press O
+wait 5
+checkpoint unscrewed
+press O
+wait 50
+checkpoint entering
+wait 105
+checkpoint duct
+wait 60
+checkpoint below
+press O
+wait 210
+checkpoint back
+end

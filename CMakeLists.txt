@@ -89,6 +89,7 @@ set(BACKLANDS_GAME_SOURCES
     src/core/application.cpp
     src/world/maze.cpp
     src/world/underworld.cpp
+    src/world/entrances.cpp
     src/world/item_spawner.cpp
     src/world/generators/bsp_generator.cpp
     src/world/generators/loop_generator.cpp
@@ -108,6 +109,8 @@ set(BACKLANDS_GAME_SOURCES
     src/render/item_renderer.cpp
     src/render/overworld_renderer.cpp
     src/render/step_effects.cpp
+    src/render/entrance_renderer.cpp
+    src/states/state_common.cpp
     src/states/maze_state.cpp
     src/states/overworld_state.cpp
     src/ui/ui_manager.cpp
@@ -178,6 +181,7 @@ add_executable(BacklandsTests
     tests/test_overworld.cpp
     tests/test_seasons.cpp
     tests/test_run.cpp
+    tests/test_entrances.cpp
 )
 target_link_libraries(BacklandsTests PRIVATE
     gtest_main

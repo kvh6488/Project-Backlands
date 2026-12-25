@@ -35,6 +35,8 @@ void ItemRenderer::loadTextures() {
         "assets/Spritesheet_TheDarkRitual_BigWander.png", "ItemRenderer");
     m_workshopPropIcons =
         assets::loadTexture("assets/workshop_prop_icons.png", "ItemRenderer");
+    m_entrancesTexture =
+        assets::loadTexture("assets/entrances.png", "ItemRenderer");
   } else {
     std::cerr << "[ERROR] Window not ready. Cannot load item textures!"
               << std::endl;
@@ -48,6 +50,7 @@ ItemRenderer::~ItemRenderer() {
     UnloadTexture(m_postApocIconsTexture);
     UnloadTexture(m_ritualTexture);
     UnloadTexture(m_workshopPropIcons);
+    UnloadTexture(m_entrancesTexture);
   }
 }
 
@@ -199,8 +202,21 @@ void ItemRenderer::drawQueued(int x, int y) const {
     // renderMagicBookOverlay(), which runs in a later, shader-exempt pass.
     break;
   }
+  case ItemType::STICK: {
+    // Half of them lie the other way round, so a wood is not all one stick.
+    Rectangle src = grid::srcTile(0, 0);
+    if (cellHash(x, y) & 4u)
+      src.width = -src.width;
+    DrawTexturePro(m_entrancesTexture, src, grid::cellRect(x, y), {0, 0}, 0.0f,
+                   WHITE);
+    break;
+  }
+  case ItemType::SCREWDRIVER:
+    DrawTexturePro(m_entrancesTexture, grid::srcTile(2, 0),
+                   grid::cellRect(x, y), {0, 0}, 0.0f, WHITE);
+    break;
   case ItemType::NONE:
-  default:
+  default: // ladders, ducts and lifts are EntranceRenderer's
     break;
   }
 }
@@ -342,6 +358,8 @@ Texture2D ItemRenderer::atlasFor(UiTexture which) const {
     return m_postApocIconsTexture;
   case UiTexture::RITUAL:
     return m_ritualTexture;
+  case UiTexture::ENTRANCES:
+    return m_entrancesTexture;
   case UiTexture::MUSHROOMS:
   default:
     return m_mushroomTexture;

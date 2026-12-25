@@ -181,18 +181,18 @@ Structural work that Phase 6 depends on, from the 06-10-2026 architecture review
 - **Tooling hardening (built).** `-Wall -Wextra -Werror` on our code; ImGui and rlImGui pinned to commits; the game compiled once as `backlands_core`; `DebugOverlay` behind the `DevPanel` interface, with a `mingw-ship` preset that leaves out `dev/` and ImGui; a GitHub Actions workflow, started by hand, that runs the tests and every scenario, plain and under ASan + UBSan.
 
 ### Phase 6 — Two Worlds Connected
-The overworld ↔ maze round trip, and with it a playable core loop. Entrance rules decided 25-12-2026. **First batch: Stages 1–3**, then a play-test.
+The overworld ↔ maze round trip, and with it a playable core loop. Entrance rules decided 25-12-2026. **Stages 1–3 are built** (25-12-2026) and waiting on a play-test; Stages 4–6 are not started.
 
 **The entrances**
 
 | Type | Where | Going down | Coming up | Seasons |
 |---|---|---|---|---|
-| **Hatch** | Any eligible land | Pried with a stick, which leaves the bag and props it open; costs stamina, never fails if there is enough | Ladder | Shut by snow and flood |
-| **Ventilation stack** | Any eligible land | Needs the screwdriver, which is kept | Opens freely | Shut by snow and flood |
+| **Hatch** | Any eligible land | Pried with a stick, which leaves the bag and props it open; costs stamina, never fails if there is enough | Ladder, if it was opened from above; else it must be pushed | Shut by snow and flood |
+| **Ventilation stack** | Any eligible land | Needs the screwdriver, which is kept | Freely, if it was opened from above; else the screwdriver and a push | Shut by snow and flood |
 | **Freight lift** | Commonly higher ground: grassland, forest, mountain. Never coastal | Opens freely; needs power once power exists | Opens freely, until power | Immune |
 | **Sinkhole** | Wetland only | Walk in and fall; costs health | One-way: no way up | Not affected |
 
-- **Count.** 4–6 per run. Four means one of each; a fifth and sixth are always hatches.
+- **Count.** 4–6 per run. Four means one of each; a fifth and sixth are always hatches. On about 1 island in 25 all the wetland is within 700 tiles of the spawn, and an extra hatch replaces the sinkhole.
 - **Eligible land** is at least 50 tiles from the ocean and never beach; coastal ground is allowed but less common. Measured: 85–87 % of land on six seeds, and all 30 seeds tried have eligible wetland for the sinkhole.
 - **Spacing.** At least 500 tiles apart, with no rule per quarter. The nearest to the spawn is 700–1,000 tiles away (3–4 minutes' walk).
 - **Where they lead.** Position is kept: an entrance's place on the island decides its room, so north-west above is north-west below. The link is by relative position, not true overlap. Landing rooms are ordinary rooms and permanent; a maze shift only changes the routes between them.
@@ -208,10 +208,10 @@ The overworld ↔ maze round trip, and with it a playable core loop. Entrance ru
 
 | | Value |
 |---|---|
-| Sticks | Loose on forest floors, or snapped off a tree for stamina. Loose ones return after a few days |
+| Sticks | Loose on 1 forest tile in 115, back 3 days after being taken. Knocking or chopping them from trees comes later, with the tree-felling that cabin building needs |
 | Stamina drain | Walking empties a full bar in 5 minutes |
 | Stamina recovery | Only standing still: 3 minutes from empty to full |
-| At zero stamina | Half speed, and no prying, pushing or snapping branches |
+| At zero stamina | Half speed, and no prying or pushing |
 | Prying a hatch | Half the stamina bar |
 | Sinkhole fall | 20 % health |
 | Forced push | 35 % health and half the stamina bar |
@@ -223,7 +223,7 @@ Both bars sit top right and are plain test versions.
 
 **Seasons**
 - **Winter** snow buries a hatch or vent until the thaw. **Spring** melt floods those on wetland or beside rivers and lakes for the first 10 days. Neither can be opened from above while shut. Being shut by a season destroys the stick, so a hatch needs a new one afterwards.
-- **Pushing out.** From below, a shut hatch or vent gets one push with a 40 % chance. A failure shuts it from below for the rest of the season. From above a new stick still opens it, unless snow or water lies on it.
+- **Pushing out (built for the never-opened ones).** From below, a hatch or vent that is shut, or was never opened from above, gets one push with a 40 % chance; a vent also needs the screwdriver. Getting out this way does not open it from above. A failure shuts it from below for the rest of the season. From above a new stick still opens it, unless snow or water lies on it.
 - **Drought.** Every other summer on average, for its last 10 days. Each has a 45 % chance of exposing a rare extra hatch or vent on a lake bed, on top of the 4–6. When the lake returns it counts as flooded.
 - **Extreme weather, visuals only.** One event on a random day of each season, lasting 8–12 real minutes: storm, blizzard in winter, or heatwave in summer. It does no damage until Phase 11.
 - **Snapped stick.** If the player climbed down a hatch in extreme weather and is still below 5 minutes later with the weather still going, there is a 10 % chance the stick snaps and shuts the hatch.
@@ -232,10 +232,10 @@ Both bars sit top right and are plain test versions.
 **Landmarks.** About half the entrances stand by a large one (ruins, a full stone circle) and the rest by a small one (a single standing stone, a collapsed shack). About as many landmarks again stand where there is no entrance.
 
 **Stages** — each tested before the next.
-1. **Transition.** Give both states an arrival tile (generalising `SpawnOverride`), swap through the `requestState` mailbox, and add a debug button to change worlds. Runs start on the surface; scenarios still default to the maze. `OverworldState` must also handle player events: today a blackout on the surface would teleport the player to a random room on the next descent.
-2. **Placement, data only.** A `Site` has a kind, tile and footprint, chosen once per island from the rules above as a pure function of the seed; chunks keep props off it. The bounds of the eligible land are scaled to the 250×150 maze, then snapped to the nearest unradiated room clear of the shifting strips (~300 of 550 rooms). The snap is typically 5 cells but up to 23 above a strip, so entrances are not placed there. Existing seeds keep their mazes. Phase 8 must keep these rooms clear when it widens the strips. The debug map shows the sites.
-3. **The four entrances.** Discovery, the lock, Lisa's prompt, sticks, the screwdriver, both bars, and going down and up through each type. `O` widens from "open cupboard" to "interact". Climb, fall and lift ride reuse the walk frames, with one or two generated frames at most: usable for testing, not polished. The packs have a lift door, a vent, ladders and a screwdriver; the hatch and sinkhole may need PixelLab.
-4. **Seasons.** Snow, flood, the push, drought, basic extreme weather and the stick snap.
+1. **Transition (built).** Give both states an arrival tile (generalising `SpawnOverride`), swap through the `requestState` mailbox, and add a debug button to change worlds. Runs start on the surface; scenarios still default to the maze. `OverworldState` must also handle player events: today a blackout on the surface would teleport the player to a random room on the next descent.
+2. **Placement, data only (built).** An `Entrance` has a kind, tile and footprint, chosen once per island from the rules above as a pure function of the seed; chunks keep props off it. The bounds of the eligible land are scaled to the 250×150 maze, then snapped to the nearest unradiated room clear of the shifting strips (~300 of 550 rooms). The snap is typically 5 cells but up to 23 above a strip, so entrances are not placed there. Existing seeds keep their mazes. Phase 8 must keep these rooms clear when it widens the strips. The debug map shows the sites.
+3. **The four entrances (built).** Discovery, the lock, Lisa's prompt, sticks, the screwdriver, both bars, and going down and up through each type. `O` widens from "open cupboard" to "interact". Climb, fall and lift ride reuse the walk frames, with one or two generated frames at most: usable for testing, not polished. The lift, ladder and screwdriver come from the packs; the hatch, vent, sinkhole and stick are drawn by `tools/build_entrances_sheet.py`, and no climbing frames were generated.
+4. **Seasons.** Snow, flood, the push for season-shut entrances (the push itself is built), drought, basic extreme weather and the stick snap.
 5. **Landmarks.** Large, small and the empty ones.
 6. **Drift and maps.** 3× drift, the growth anchors recorded in `Run` (the curve itself is Phase 8), and entrances on crafted maps. Then update `CLAUDE.md`.
 
@@ -268,6 +268,7 @@ Both bars sit top right and are plain test versions.
 - **Cure mechanic** *(may be removed)* — BFS safe-zone spreaders that slightly reduce mobs, radiation and shifting; potential chemical-lab upgrades.
 
 ### Phase 9 — Surface Survival Depth
+- **Trees** — chopping or knocking them, for cabin timber and for sticks.
 - **Shelter tiers** (wilderness §9) — camp → basic shelter → log cabin, cabins degrade without maintenance. No mega-base; a camp per season.
 - **Hunting, fishing, foraging, processing** — drying, curing, tanning, smoking.
 - **Surface ecosystem** — discretised Lotka-Volterra predator/prey (wolves and deer) rising and falling across seasons, so over-hunting a valley depletes it.

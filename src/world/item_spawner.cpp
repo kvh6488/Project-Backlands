@@ -1,4 +1,6 @@
 #include "world/item_spawner.hpp"
+#include "core/rng.hpp"
+#include <algorithm>
 
 // ============================================================================
 // Constructor
@@ -600,6 +602,34 @@ void ItemSpawner::respawnItems(Maze &maze,
       break;
     default:
       break;
+    }
+  }
+}
+
+// ============================================================================
+// hideScrewdrivers - a rare find, spread over the maze's cupboards
+// ============================================================================
+void ItemSpawner::hideScrewdrivers(Maze &maze, int count,
+                                   const std::vector<Maze::Room> &zones) {
+  std::vector<std::pair<int, int>> cupboards;
+  for (int y = 0; y < maze.getHeight(); ++y)
+    for (int x = 0; x < maze.getWidth(); ++x) {
+      // One cell of margin: clearItemsInZone clears that far past a strip.
+      const bool shifts = std::any_of(zones.begin(), zones.end(), [&](const Maze::Room &z) {
+        return x >= z.x - 1 && x <= z.x + z.width && y >= z.y - 1 && y <= z.y + z.height;
+      });
+      if (!shifts && maze.getItem(x, y) == ItemType::CUPBOARD)
+        cupboards.push_back({x, y});
+    }
+  for (int i = 0; i < count && !cupboards.empty(); ++i) {
+    const int pick = rng::range(m_rng, 0, (int)cupboards.size() - 1);
+    const auto [x, y] = cupboards[pick];
+    cupboards.erase(cupboards.begin() + pick);
+    for (InventorySlot &slot : maze.getCupboardInventory(x, y)) {
+      if (slot.type == ItemType::NONE) {
+        slot = {ItemType::SCREWDRIVER, 1};
+        break;
+      }
     }
   }
 }

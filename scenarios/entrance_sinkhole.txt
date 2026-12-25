@@ -1,0 +1,17 @@
+# Walk into a sinkhole: a fall, a fifth of the health bar, and no way back up.
+seed 1
+world overworld
+spawn 1636 3088
+day 10
+
+checkpoint rim
+hold W 60
+checkpoint falling
+wait 85
+checkpoint landing
+wait 100
+checkpoint below
+press O                     # nothing here to climb
+wait 30
+checkpoint still_below
+end

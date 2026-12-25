@@ -91,6 +91,7 @@ private:
   Texture2D m_postApocIconsTexture;
   Texture2D m_workshopPropIcons; // the two 1:1 prop cut-outs the bag shows
   Texture2D m_ritualTexture;
+  Texture2D m_entrancesTexture{}; // the stick and the screwdriver
 
   const World *m_world = nullptr; // bound by collect(), read by drawQueued()
 };

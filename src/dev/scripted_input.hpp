@@ -90,7 +90,7 @@ private:
     if (key == "L") in.door2 = true;
     if (key == "P") in.pickup = true;
     if (key == "I") in.toggleInventory = true;
-    if (key == "O") in.openCupboard = true;
+    if (key == "O") in.interact = true;
     if (key == "U") in.use = true;
     if (key == "Q") in.place = true;
     if (key == "UP") in.navUp = true;

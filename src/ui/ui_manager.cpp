@@ -86,6 +86,17 @@ void UIManager::render(Player &player, World &world,
              30 * scale, WHITE);
   }
 
+  // 2.5 Interact prompt, above the door prompt when both apply
+  if (!m_prompt.empty()) {
+    int textWidth = MeasureText(m_prompt.c_str(), 30 * scale);
+    DrawText(m_prompt.c_str(), (screenW - textWidth) / 2,
+             screenH - ((doorCount > 0 ? 190 : 115) * scale), 30 * scale, WHITE);
+    m_prompt.clear();
+  }
+
+  // 2.6 Health and stamina
+  renderVitals(player.vitals(), scale, screenW);
+
   // 3. Drop prompt
   if (isDroppingItem) {
     const char *msg = "Select location to place (Q to cancel)";
@@ -150,7 +161,8 @@ void UIManager::render(Player &player, World &world,
     else if (relY > world.getHeight() / 2)
       relY -= world.getHeight();
 
-    bool inBounds = (relX >= 0 && relX < texWidth && relY >= 0 && relY < texHeight);
+    // A maze map read on the surface has no "you are here".
+    bool inBounds = maze && (relX >= 0 && relX < texWidth && relY >= 0 && relY < texHeight);
 
     // Fullscreen Overlay
     DrawRectangle(0, 0, screenW, screenH, Fade(theme::ground, 0.85f));
@@ -176,6 +188,23 @@ void UIManager::render(Player &player, World &world,
                           WHITE);
   }
 
+}
+
+// Two plain bars, top right: the test version until Phase 13's HUD pass.
+void UIManager::renderVitals(const Vitals &vitals, float scale, int screenW) {
+  const float w = 180 * scale, h = 16 * scale, margin = 16 * scale;
+  auto bar = [&](int row, const char *label, float value, Color fill) {
+    const Rectangle box = {screenW - margin - w,
+                           margin + row * (h + 8 * scale), w, h};
+    DrawRectangleRec(box, Fade(theme::ground, 0.7f));
+    DrawRectangleRec({box.x, box.y, w * value, h}, fill);
+    DrawRectangleLinesEx(box, 2.0f * scale, theme::border);
+    const int size = (int)(16 * scale);
+    DrawText(label, (int)(box.x - MeasureText(label, size) - 8 * scale),
+             (int)box.y, size, theme::ink);
+  };
+  bar(0, "Health", vitals.health, theme::health);
+  bar(1, "Stamina", vitals.stamina, theme::stamina);
 }
 
 void UIManager::renderPopups(float scale, int screenW, int screenH,

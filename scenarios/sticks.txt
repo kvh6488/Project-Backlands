@@ -1,0 +1,12 @@
+# A loose stick off the forest floor. It is not solid: he walks over it.
+seed 1
+world overworld
+spawn 2239 2653
+
+checkpoint on_the_floor     # one tile to the right
+hold D 30
+checkpoint standing_on_it
+press P
+wait 2
+checkpoint picked_up
+end

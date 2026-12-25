@@ -33,8 +33,8 @@ PlayerRenderer::~PlayerRenderer() {
 // reset the timer. The facing direction is preserved so the idle sprite
 // faces the direction the player was last walking.
 // ============================================================================
-void PlayerRenderer::update(float dt, const Player &player) {
-  if (player.isMoving()) {
+void PlayerRenderer::animate(float dt, bool walking) {
+  if (walking) {
     // Accumulate time and advance frames when the budget is exceeded.
     // Using subtraction (not reset to 0) preserves fractional overflow,
     // keeping the animation smooth even if dt varies between frames.
@@ -81,7 +81,20 @@ void PlayerRenderer::drawQueued(int, int) const {
   int row = static_cast<int>(player.getFacingDirection());
   Rectangle source = grid::srcTile(m_currentFrame, row);
   Rectangle dest = destFor(player, m_currentFrame);
-  Vector2 origin = {dest.width / 2.0f, dest.height / 2.0f};
 
-  DrawTexturePro(m_playerTexture, source, dest, origin, 0.0f, WHITE);
+  // The pose. Sinking cuts whole art pixels off the feet and lowers the rest
+  // by as much, so the cut edge stays level with the ground.
+  const float cut = std::round(source.height * m_pose.sink);
+  source.height -= cut;
+  if (source.height <= 0.0f)
+    return;
+  dest.y += cut * grid::WORLD_SCALE - std::round(m_pose.lift);
+  dest.height -= cut * grid::WORLD_SCALE;
+  dest.width *= m_pose.scale;
+  dest.height *= m_pose.scale;
+  // Turn about the middle of the uncut sprite.
+  Vector2 origin = {dest.width / 2.0f,
+                    grid::CELL * m_pose.scale / 2.0f};
+
+  DrawTexturePro(m_playerTexture, source, dest, origin, m_pose.spin, WHITE);
 }

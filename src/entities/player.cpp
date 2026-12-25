@@ -91,24 +91,26 @@ void Player::update(World &world, float dt, const InputState &in,
 
   // Create a velocity vector to store how much we WANT to move this frame.
   Vector2 velocity = {0.0f, 0.0f};
+  const float speed =
+      m_speed * (m_vitals.exhausted() ? Vitals::kTiredSpeed : 1.0f);
 
   // WASD and Arrow Key Input
   if (canMove) {
     if (in.moveUp)
-      velocity.y -= m_speed;
+      velocity.y -= speed;
     if (in.moveDown)
-      velocity.y += m_speed;
+      velocity.y += speed;
     if (in.moveLeft)
-      velocity.x -= m_speed;
+      velocity.x -= speed;
     if (in.moveRight)
-      velocity.x += m_speed;
+      velocity.x += speed;
   }
 
   // Normalize velocity if moving diagonally to prevent speed boost
   if (velocity.x != 0.0f && velocity.y != 0.0f) {
     float length = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y);
-    velocity.x = (velocity.x / length) * m_speed;
-    velocity.y = (velocity.y / length) * m_speed;
+    velocity.x = (velocity.x / length) * speed;
+    velocity.y = (velocity.y / length) * speed;
   }
 
   // FACING DIRECTION (Velocity-based)
@@ -141,6 +143,7 @@ void Player::update(World &world, float dt, const InputState &in,
   // Track whether the player is moving this frame (used by PlayerRenderer
   // to decide whether to animate or show idle frame).
   m_isMoving = (velocity.x != 0.0f || velocity.y != 0.0f);
+  m_vitals.update(dt, m_isMoving);
 
   // 1.5 DOOR TRANSITIONS (KEY_K and KEY_L)
   int doorIndexToEnter = -1;
@@ -336,7 +339,43 @@ int Player::getAvailableDoors(const Maze &maze) const {
 // INVENTORY SYSTEM
 // ============================================================================
 
-void Player::pickupItem(World &world) {
+bool Player::addItem(ItemType type) {
+  const int maxStack = ItemDatabase::getDef(type).maxStackSize;
+  // 1. Try to find an existing stack that isn't full
+  for (InventorySlot &slot : m_inventory) {
+    if (slot.type == type && slot.count < maxStack) {
+      slot.count++;
+      return true;
+    }
+  }
+  // 2. Try to find an empty slot
+  for (InventorySlot &slot : m_inventory) {
+    if (slot.type == ItemType::NONE) {
+      slot.type = type;
+      slot.count = 1;
+      return true;
+    }
+  }
+  return false;
+}
+
+bool Player::removeItem(ItemType type) {
+  for (int i = 0; i < INVENTORY_SLOTS; ++i) {
+    if (m_inventory[i].type == type) {
+      destroyItem(i);
+      return true;
+    }
+  }
+  return false;
+}
+
+void Player::blankMap(int mapId) {
+  for (InventorySlot &slot : m_inventory)
+    if (slot.type == ItemType::MAP && slot.instanceId == mapId)
+      slot.instanceId = 0;
+}
+
+bool Player::pickupItem(World &world) {
   int px = world.toGridX(m_position.x);
   int py = world.toGridY(m_position.y);
   Maze *maze = world.asMaze();
@@ -393,36 +432,15 @@ void Player::pickupItem(World &world) {
     }
   }
 
-  if (typeToPickup == ItemType::NONE)
-    return;
-
-  int maxStack = ItemDatabase::getDef(typeToPickup).maxStackSize;
-  // 1. Try to find an existing stack that isn't full
-  for (int i = 0; i < INVENTORY_SLOTS; ++i) {
-    if (m_inventory[i].type == typeToPickup && m_inventory[i].count < maxStack) {
-      m_inventory[i].count++;
-      if (targetX != -1) world.setItem(targetX, targetY, ItemType::NONE);
-      if (typeToPickup == ItemType::MAGIC_BOOK_OF_MAPS) {
-        maze->despawnMagicBook();
-        m_hasPickedUpMagicBook = true;
-      }
-      return;
-    }
+  if (typeToPickup == ItemType::NONE || !addItem(typeToPickup))
+    return false;
+  if (targetX != -1)
+    world.setItem(targetX, targetY, ItemType::NONE);
+  if (typeToPickup == ItemType::MAGIC_BOOK_OF_MAPS) {
+    maze->despawnMagicBook();
+    m_hasPickedUpMagicBook = true;
   }
-
-  // 2. Try to find an empty slot
-  for (int i = 0; i < INVENTORY_SLOTS; ++i) {
-    if (m_inventory[i].type == ItemType::NONE) {
-      m_inventory[i].type = typeToPickup;
-      m_inventory[i].count = 1;
-      if (targetX != -1) world.setItem(targetX, targetY, ItemType::NONE);
-      if (typeToPickup == ItemType::MAGIC_BOOK_OF_MAPS) {
-        maze->despawnMagicBook();
-        m_hasPickedUpMagicBook = true;
-      }
-      return;
-    }
-  }
+  return true;
 }
 
 void Player::dropItem(World &world, int slotIndex) {
@@ -455,7 +473,13 @@ void Player::consumeItem(int slotIndex) {
 
   ItemType type = m_inventory[slotIndex].type;
 
-  if (type == ItemType::MAGIC_MUSHROOM) {
+  if (type == ItemType::MUSHROOM) {
+    // Not worth wasting on a full bar.
+    if (m_vitals.health < 1.0f) {
+      m_vitals.heal(Vitals::kMushroomHeal);
+      destroyItem(slotIndex);
+    }
+  } else if (type == ItemType::MAGIC_MUSHROOM) {
     m_kickInTimers.push_back(40.0f);
     m_mushroomsEatenThisTrip++;
     m_eventMushroomConsumed = true;

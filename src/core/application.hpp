@@ -8,9 +8,11 @@
 #include "states/game_state.hpp"
 #include "states/run.hpp"
 #include <memory>
+#include <utility>
+#include <vector>
 
-// Which world the run starts in. Until Phase 6 connects them, the surface is
-// reachable only by asking for it (--world overworld).
+// Which world the run starts in. A run begins on the surface; scenarios and
+// --world maze can start below.
 enum class StartWorld { MAZE, OVERWORLD };
 
 // Everything main() decides before the window exists. Defaults are the
@@ -21,11 +23,12 @@ struct AppConfig {
   unsigned int seed = 0;
   // Human-readable origin of the seed, purely for the startup log.
   const char *seedNote = nullptr;
-  StartWorld startWorld = StartWorld::MAZE;
-  // Start on this tile instead of the world's spawn. Set by a scenario's
-  // `spawn` line, never by the shipping game.
-  bool hasSpawnOverride = false;
-  int spawnX = 0, spawnY = 0;
+  StartWorld startWorld = StartWorld::OVERWORLD;
+  // Where the player starts in it. A scenario's `spawn` line makes this a
+  // tile; the shipping game always uses the world's spawn.
+  Arrival arrival;
+  // Items already in the bag. Set by a scenario's `give` lines.
+  std::vector<std::pair<ItemType, int>> give;
   // Start the clock on this run day and hour instead of Day 0. Set by --day
   // or a scenario's `day` line; -1 = the shipping start.
   int startDay = -1;

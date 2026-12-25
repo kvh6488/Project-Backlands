@@ -44,6 +44,8 @@ struct Telemetry {
   std::string facing;    // "UP" / "DOWN" / "LEFT" / "RIGHT"
   float mushroomEffect = 0.0f;
   bool passingOut = false;
+  float health = 1.0f, stamina = 1.0f; // shares of a full bar
+  bool travelling = false;             // on the way through an entrance
 
   // --- camera, canvas space ---
   Vector2 cameraTarget = {0.0f, 0.0f};
@@ -85,6 +87,16 @@ struct Telemetry {
   int cachedChunks = 0;
   int spawnX = 0, spawnY = 0;
   static constexpr int kPropRadius = 5;
+
+  // --- entrances: the surface ends, or where they come out below ---
+  struct EntranceInfo {
+    std::string type;
+    int x = 0, y = 0;     // surface: footprint corner; maze: arrival cell
+    bool discovered = false, opened = false; // surface only
+  };
+  std::vector<EntranceInfo> entrances;
+  bool entrancesUnlocked = false;
+  int stirDay = -1, entryDay = -1;
 };
 
 class CaptureSink {

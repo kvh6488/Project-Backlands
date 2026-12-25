@@ -109,6 +109,25 @@ public:
   void showPopup(const std::string &text, PopupType type,
                  float duration = 3.0f);
 
+  // The player's own voice, in the bottom box. Replaces whatever is there.
+  void say(const std::string &text, float duration = 4.0f) {
+    std::erase_if(m_activePopups, [](const ActivePopup &p) {
+      return p.type == PopupType::BOXED_BOTTOM || p.type == PopupType::SUBTLE_BOTTOM;
+    });
+    showPopup(text, PopupType::BOXED_BOTTOM, duration);
+  }
+  // True while a popup in the bottom box is up; a second would overprint it.
+  bool isBottomBusy() const {
+    for (const ActivePopup &p : m_activePopups)
+      if (p.type == PopupType::BOXED_BOTTOM || p.type == PopupType::SUBTLE_BOTTOM)
+        return true;
+    return false;
+  }
+
+  // What the interact key would do here ("Press 'O' to ..."). Lasts one
+  // frame: the state sets it every tick it applies.
+  void setPrompt(const std::string &text) { m_prompt = text; }
+
   // --- State Toggles ---
   bool isInventoryOpen() const { return m_inventoryOpen; }
   void toggleInventory() { m_inventoryOpen = !m_inventoryOpen; }
@@ -163,6 +182,7 @@ private:
   // which is also how a stack crosses between them.
   void applySlotClick(int index, bool isCupboardSlot, Player &player,
                       Maze *maze);
+  void renderVitals(const Vitals &vitals, float scale, int screenW);
   void renderPopups(float scale, int screenW, int screenH, float totalTime);
   void generateMagicBookMap(Maze &maze);
 
@@ -172,6 +192,7 @@ private:
 
   // Popups
   std::vector<ActivePopup> m_activePopups;
+  std::string m_prompt;
 
   // Inventory State
   bool m_inventoryOpen = false;

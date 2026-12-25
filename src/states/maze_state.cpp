@@ -1,4 +1,6 @@
 #include "states/maze_state.hpp"
+#include "states/entrance_rules.hpp"
+#include "states/overworld_state.hpp"
 #include "render/theme.hpp"
 #include "items/item_database.hpp"
 #include "world/item_spawner.hpp"
@@ -10,12 +12,10 @@
 
 MazeState::MazeState(Run &run, UIManager &uiManager,
                      DevPanel &devPanel, CaptureSink *capture,
-                     float blitScale, const SpawnOverride *spawnOverride)
+                     float blitScale, Arrival arrival)
     : m_uiManager(uiManager), m_devPanel(devPanel), m_capture(capture),
       m_run(run), m_underworld(run.underworld()), m_maze(m_underworld.maze()),
-      m_player(run.player), m_hasSpawnOverride(spawnOverride != nullptr),
-      m_spawnOverride(spawnOverride ? *spawnOverride : SpawnOverride{0, 0}),
-      m_totalTime(0.0f) {
+      m_player(run.player), m_arrival(arrival), m_totalTime(0.0f) {
   m_renderSettings.blitScale = blitScale;
 }
 
@@ -24,13 +24,23 @@ MazeState::~MazeState() {}
 void MazeState::placePlayer() {
   Vector2 pos = m_underworld.spawnPosition();
   AreaState area = AreaState::ROOM;
-  if (m_hasSpawnOverride) {
-    const int cell = m_maze.getCellSize();
-    pos = {m_spawnOverride.x * cell + cell / 2.0f,
-           m_spawnOverride.y * cell + cell / 2.0f};
-    if (m_maze.getCell(m_spawnOverride.x, m_spawnOverride.y) ==
-        Maze::CELL_CORRIDOR)
+  const float cell = (float)m_maze.getCellSize();
+  auto middleOf = [&](int x, int y) {
+    return Vector2{x * cell + cell / 2.0f, y * cell + cell / 2.0f};
+  };
+  if (m_arrival.at == Arrival::At::TILE) {
+    pos = middleOf(m_arrival.x, m_arrival.y);
+    if (m_maze.getCell(m_arrival.x, m_arrival.y) == Maze::CELL_CORRIDOR)
       area = AreaState::CORRIDOR;
+  } else if (m_arrival.at == Arrival::At::ENTRANCE) {
+    const Landing &l = m_underworld.landings()[m_arrival.entrance];
+    pos = middleOf(l.x, l.y);
+    m_travel.begin(Travel::Half::ARRIVING, true,
+                   m_run.overworld().entrances()[m_arrival.entrance].type,
+                   m_arrival.entrance, pos,
+                   l.exitX < 0 ? pos : middleOf(l.exitX, l.exitY));
+    if (m_run.entryDay < 0)
+      m_run.entryDay = m_run.calendar.day();
   }
   // Place, never rebuild: the player belongs to the Run, bag and all.
   m_player.teleport(pos, area);
@@ -63,6 +73,7 @@ void MazeState::onEnter() {
   m_renderer.loadTextures();
   m_itemRenderer.loadTextures();
   m_playerRenderer.loadTextures();
+  m_entranceRenderer.loadTextures();
 
   // 2. Place the player. The maze itself is the Run's, already built.
   placePlayer();
@@ -95,6 +106,16 @@ void MazeState::update(float dt, const InputState &in) {
     ToggleFullscreen();
   }
 
+  if (m_devPanel.triggerSwitchWorld()) {
+    m_devPanel.clearSwitchWorld();
+    requestState(std::make_unique<OverworldState>(
+        m_run, m_uiManager, m_devPanel, m_capture, m_renderSettings.blitScale));
+  }
+  if (m_devPanel.triggerKit()) {
+    m_devPanel.clearKit();
+    giveKit(m_player);
+  }
+
   if (m_devPanel.triggerTicTacToeRegen()) {
     shiftZones();
     m_devPanel.clearTicTacToeRegen();
@@ -107,17 +128,23 @@ void MazeState::update(float dt, const InputState &in) {
     m_renderSettings.lightSettingsChanged = false;
   }
 
-  handleInput(in);
-
-  m_player.update(m_maze, dt, in,
-                  !m_uiManager.isInventoryOpen() &&
-                      !m_uiManager.isFullscreenMapOpen());
+  if (!m_travel.active()) {
+    useWayUp(in);
+  }
+  if (m_travel.active()) {
+    updateTravel(dt);
+  } else {
+    handleInput(in);
+    m_player.update(m_maze, dt, in,
+                    !m_uiManager.isInventoryOpen() &&
+                        !m_uiManager.isFullscreenMapOpen());
+    m_playerRenderer.update(dt, m_player);
+  }
 
   int playerGridX = m_maze.toGridX(m_player.getPosition().x);
   int playerGridY = m_maze.toGridY(m_player.getPosition().y);
 
   m_maze.updateVisibility(playerGridX, playerGridY, m_player.getAreaState());
-  m_playerRenderer.update(dt, m_player);
 
   // --- Cupboard Interaction Logic ---
   m_focusedCupboardX = -1;
@@ -187,8 +214,8 @@ void MazeState::update(float dt, const InputState &in) {
 
   // --- Popups Logic (via UIManager) ---
   if (m_player.getAreaState() == AreaState::CORRIDOR &&
-      !m_hasSeenCorridorPopup) {
-    m_hasSeenCorridorPopup = true;
+      !m_run.saidDarkCorridor) {
+    m_run.saidDarkCorridor = true;
     m_uiManager.showPopup("Dam it's dark in the corridor",
                           PopupType::BOXED_BOTTOM, 4.0f);
   }
@@ -308,25 +335,7 @@ void MazeState::update(float dt, const InputState &in) {
       m_uiManager.toggleInventory();
   }
 
-  if (m_player.pollEventMushroomConsumed()) {
-    m_uiManager.showPopup("Magic mushroom consumed!", PopupType::HEADER_RAINBOW,
-                          3.0f);
-  }
-  if (m_player.pollEventMushroomThree()) {
-    m_uiManager.showPopup("I hope I don't trip for too long",
-                          PopupType::BOXED_BOTTOM, 4.0f);
-  }
-  if (m_player.pollEventMushroomWeird()) {
-    m_uiManager.showPopup("Wow I feel weird", PopupType::BOXED_BOTTOM, 4.0f);
-  }
-  if (m_player.pollEventMushroomOver()) {
-    m_uiManager.showPopup("I'm glad that is over", PopupType::BOXED_BOTTOM,
-                          4.0f);
-  }
-  if (m_player.pollEventMushroomFirstPickup()) {
-    m_uiManager.showPopup("Wonder what these do?", PopupType::BOXED_BOTTOM,
-                          4.0f);
-  }
+  showPlayerEvents(m_player, m_uiManager);
   if (m_player.pollEventPassOutComplete()) {
     const auto &rooms = m_maze.getRooms();
     if (!rooms.empty()) {
@@ -344,6 +353,68 @@ void MazeState::update(float dt, const InputState &in) {
   m_uiManager.update(dt);
 }
 
+void MazeState::updateTravel(float dt) {
+  m_travel.tick(dt);
+  applyTravel(m_travel, m_player, m_playerRenderer, dt);
+  if (!m_travel.finished())
+    return;
+  if (m_travel.leaving()) {
+    // Swapped in by Application after this frame, while the screen is black.
+    requestState(std::make_unique<OverworldState>(
+        m_run, m_uiManager, m_devPanel, m_capture, m_renderSettings.blitScale,
+        Arrival::through(m_travel.entrance())));
+    return;
+  }
+  if (m_travel.type() == EntranceType::SINKHOLE) {
+    m_player.vitals().hurt(Vitals::kFallDamage);
+    m_uiManager.say("Ouch. There's no climbing back up that.");
+  }
+  m_travel.end();
+}
+
+// A cupboard the player is facing comes first: it uses the same key.
+void MazeState::useWayUp(const InputState &in) {
+  if (m_focusedCupboardX != -1 || m_uiManager.isInventoryOpen() ||
+      m_uiManager.isFullscreenMapOpen() || m_player.isPassingOut() ||
+      m_player.getAreaState() != AreaState::ROOM)
+    return;
+  const Vector2 pos = m_player.getPosition();
+  const int i = m_underworld.landingBeside(m_maze.toGridX(pos.x), m_maze.toGridY(pos.y));
+  if (i < 0)
+    return;
+  Entrance &e = m_run.overworld().entrances()[i];
+  const EntranceType type = e.type;
+  if (!in.interact) {
+    m_uiManager.setPrompt(type == EntranceType::LIFT   ? "Press 'O' to take the lift up"
+                          : e.opened                   ? "Press 'O' to climb up"
+                          : type == EntranceType::VENT ? "Press 'O' to force the vent open"
+                                                       : "Press 'O' to push the hatch open");
+    return;
+  }
+  switch (tryFromBelow(e, m_player, m_run.calendar.seasonCount(), m_run.streams.push)) {
+  case TryResult::NEEDS_SCREWDRIVER:
+    m_uiManager.say("It's screwed shut. I'd need a screwdriver.");
+    return;
+  case TryResult::TOO_TIRED:
+    m_uiManager.say("I'm too worn out to push. I need to stand and rest.");
+    return;
+  case TryResult::PUSH_FAILED:
+    m_uiManager.say("Argh! It won't give. I'll have to find another way out.");
+    return;
+  case TryResult::JAMMED:
+    m_uiManager.say("It's jammed. Maybe when the season turns.");
+    return;
+  default:
+    break; // GO_IN
+  }
+  int x = m_underworld.landings()[i].exitX, y = m_underworld.landings()[i].exitY;
+  m_maze.nearestImage(pos, x, y);
+  const float cell = (float)m_maze.getCellSize();
+  m_isDroppingItem = false;
+  m_travel.begin(Travel::Half::LEAVING, true, type, i, pos,
+                 {x * cell + cell / 2.0f, y * cell + cell / 2.0f});
+}
+
 void MazeState::handleInput(const InputState &in) {
   if (in.toggleInventory) {
     m_uiManager.toggleInventory();
@@ -357,7 +428,7 @@ void MazeState::handleInput(const InputState &in) {
     }
   }
 
-  if (in.openCupboard && m_focusedCupboardX != -1) {
+  if (in.interact && m_focusedCupboardX != -1) {
     if (m_uiManager.isCupboardInventoryOpen()) {
       m_maze.setItemState(m_focusedCupboardX, m_focusedCupboardY, 0);
       m_uiManager.closeCupboard();
@@ -538,6 +609,9 @@ void MazeState::render(const InputState &in) {
   m_playerRenderer.collect(m_player, m_drawQueue);
   m_itemRenderer.collect(m_maze, m_camera, m_canvas, m_player.getAreaState(),
                          m_drawQueue);
+  m_entranceRenderer.setLiftDoors(m_travel.entrance(), m_travel.liftDoors());
+  m_entranceRenderer.collect(m_underworld, m_camera, m_player.getAreaState(),
+                             m_drawQueue);
   m_drawQueue.flush();
   EndMode2D();
 
@@ -605,22 +679,7 @@ void MazeState::render(const InputState &in) {
                                         m_totalTime);
   EndMode2D();
 
-  if (m_player.isPassingOut()) {
-    float passOutTimer = m_player.getPassOutTimer();
-    float fadeAlpha = 0.0f;
-    if (passOutTimer > 5.0f) {
-      fadeAlpha = 1.0f - ((passOutTimer - 5.0f) / 5.0f);
-    } else {
-      fadeAlpha = passOutTimer / 5.0f;
-    }
-
-    if (fadeAlpha > 1.0f)
-      fadeAlpha = 1.0f;
-    if (fadeAlpha < 0.0f)
-      fadeAlpha = 0.0f;
-    DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(),
-                  Fade(theme::ground, fadeAlpha));
-  }
+  drawBlackout(m_player, m_travel);
 
   // Hand off UI rendering to UIManager, then the debug panel. ImGui must own
   // the last draw of the frame, so the overlay goes after the game UI.
@@ -643,14 +702,16 @@ void MazeState::snapshot(Telemetry &out) const {
   out.playerCellY = m_maze.toGridY(pos.y);
   out.areaState =
       m_player.getAreaState() == AreaState::ROOM ? "ROOM" : "CORRIDOR";
-  switch (m_player.getFacingDirection()) {
-  case FacingDirection::UP: out.facing = "UP"; break;
-  case FacingDirection::DOWN: out.facing = "DOWN"; break;
-  case FacingDirection::LEFT: out.facing = "LEFT"; break;
-  case FacingDirection::RIGHT: out.facing = "RIGHT"; break;
+  snapshotPlayer(m_player, m_travel, out);
+  out.entrancesUnlocked = m_run.entrancesUnlocked();
+  out.stirDay = m_run.stirDay;
+  out.entryDay = m_run.entryDay;
+  out.entrances.clear();
+  for (size_t i = 0; i < m_underworld.landings().size(); ++i) {
+    const Landing &l = m_underworld.landings()[i];
+    out.entrances.push_back(
+        {entranceId(m_run.overworld().entrances()[i].type), l.x, l.y});
   }
-  out.mushroomEffect = m_player.getMushroomEffectStrength();
-  out.passingOut = m_player.isPassingOut();
 
   const Vector2 topLeft = GetScreenToWorld2D({0.0f, 0.0f}, m_camera);
   const Vector2 bottomRight = GetScreenToWorld2D(m_canvas.size(), m_camera);
@@ -665,14 +726,6 @@ void MazeState::snapshot(Telemetry &out) const {
   out.inventoryOpen = m_uiManager.isInventoryOpen();
   out.cupboardOpen = m_uiManager.isCupboardInventoryOpen();
   out.fullscreenMapOpen = m_uiManager.isFullscreenMapOpen();
-
-  out.inventory.clear();
-  const auto &bag = m_player.getInventory();
-  for (int i = 0; i < (int)bag.size(); ++i) {
-    if (bag[i].type != ItemType::NONE) {
-      out.inventory.push_back({i, itemTypeId(bag[i].type), bag[i].count});
-    }
-  }
 
   // Exactly the cells the canvas shows - no cull margin - filtered by the
   // same rule ItemRenderer uses, so "visible" means "would have been drawn".

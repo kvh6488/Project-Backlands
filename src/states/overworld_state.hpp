@@ -3,13 +3,16 @@
 #include "core/render_settings.hpp"
 #include "core/viewport.hpp"
 #include "core/dev_panel.hpp"
+#include "core/grid.hpp"
 #include "render/draw_queue.hpp"
+#include "render/entrance_renderer.hpp"
 #include "render/item_renderer.hpp"
 #include "render/overworld_renderer.hpp"
 #include "render/player_renderer.hpp"
 #include "render/step_effects.hpp"
 #include "states/game_state.hpp"
 #include "states/run.hpp"
+#include "states/state_common.hpp"
 #include "ui/ui_manager.hpp"
 #include "world/overworld.hpp"
 #include <raylib.h>
@@ -18,8 +21,9 @@
 // OverworldState — the surface: walking the island
 // ============================================================================
 // The hub world: seeded, rendered, walkable, observable, and turning through
-// the seasons on the Run's calendar. No survival systems yet - no weather or
-// meters - and no way down into the maze (Phase 6).
+// the seasons on the Run's calendar. The maze entrances stand on it: this
+// state notices when the player finds one, applies the rules for opening it
+// (entrance_rules.hpp) and plays the way down. No weather yet.
 //
 // Borrows the island and the player from the Run, exactly like MazeState, so
 // the two states are interchangeable behind GameState. The bag and the hotbar work
@@ -27,17 +31,18 @@
 //
 // Frame pipeline (a cut-down MazeState::render - no light mask, no trip
 // shader, no radiation):
-//   1. Scene into m_screenTarget: terrain, snow prints, then the Y-sorted
-//      queue (player, wetland squishes, dropped items, props).
+//   1. Scene into m_screenTarget: terrain, snow prints, hatches and
+//      sinkholes, then the Y-sorted queue (player, wetland squishes, dropped
+//      items, standing entrances, props).
 //   2. Blit to the window at blitScale, then UIManager, then the DevPanel.
 // ============================================================================
 class OverworldState : public GameState {
 public:
-  // spawnOverride: see game_state.hpp. The wrap scenario starts at the seam.
+  // arrival: see game_state.hpp. The wrap scenario starts at the seam.
   OverworldState(Run &run, UIManager &uiManager, DevPanel &devPanel,
                  CaptureSink *capture = nullptr,
                  float blitScale = RenderSettings{}.blitScale,
-                 const SpawnOverride *spawnOverride = nullptr);
+                 Arrival arrival = {});
 
   void onEnter() override;
   void onExit() override;
@@ -45,8 +50,8 @@ public:
   void render(const InputState &in) override;
   void snapshot(Telemetry &out) const override;
 
-  // Puts the Run's player on the spawn tile. The world-building half of
-  // onEnter, public so a test can run it without a window.
+  // Puts the Run's player where the arrival says. The half of onEnter a test
+  // can run without a window.
   void placePlayer();
 
   // Builds a new island from `seed` and respawns on it - the shipping entry
@@ -65,6 +70,16 @@ public:
 private:
   void handleInput(const InputState &in);
   void updateCamera();
+  // Finding, trying and falling into entrances, and the Day 10 prompt.
+  void updateEntrances(const InputState &in);
+  // One tick of the walk through an entrance, and the state switch at its end.
+  void updateTravel(float dt);
+  void drainPlayerEvents();
+  void beginTravel(Travel::Half half, int entrance, Vector2 outside);
+  // The world pixel at the middle of a tile.
+  static Vector2 middleOf(int tx, int ty) {
+    return {(tx + 0.5f) * grid::CELL, (ty + 0.5f) * grid::CELL};
+  }
 
   Run &m_run;
   UIManager &m_uiManager;
@@ -74,8 +89,8 @@ private:
 
   Overworld &m_world; // m_run.overworld()
   Player &m_player; // m_run.player
-  bool m_hasSpawnOverride;
-  SpawnOverride m_spawnOverride;
+  Arrival m_arrival;
+  Travel m_travel;
 
   Camera2D m_camera{};
   Viewport m_canvas;
@@ -83,6 +98,7 @@ private:
   OverworldRenderer m_renderer;
   ItemRenderer m_itemRenderer;
   PlayerRenderer m_playerRenderer;
+  EntranceRenderer m_entranceRenderer;
   StepEffects m_stepEffects;
   DrawQueue m_drawQueue;
   float m_totalTime = 0.0f;

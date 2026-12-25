@@ -53,6 +53,14 @@ public:
     return static_cast<int>(std::floor(worldY / m_cellSize));
   }
 
+  // Rewrites (x, y) as the copy of that cell nearest a world-pixel point. The
+  // player and the camera run on past the seam unwrapped, so anything placed
+  // at a stored cell has to be moved to their side of it.
+  void nearestImage(Vector2 ref, int &x, int &y) const {
+    x += m_width * (int)std::lround((ref.x / m_cellSize - x) / m_width);
+    y += m_height * (int)std::lround((ref.y / m_cellSize - y) / m_height);
+  }
+
   // Does this cell stop the player outright? Context-dependent solidity (a
   // room's floor seen from its corridor) is a maze rule and stays in Maze.
   virtual bool isSolid(int x, int y) const = 0;

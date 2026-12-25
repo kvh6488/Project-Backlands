@@ -7,11 +7,117 @@
 #include "world/generators/tunnel_borer.hpp"
 #include "world/item_spawner.hpp"
 #include <algorithm>
+#include <cstdlib>
 #include <map>
 
-Underworld::Underworld(unsigned int seed)
+Underworld::Underworld(unsigned int seed, const std::vector<LandingWish> &wishes)
     : m_seed(seed), m_maze(kWidth, kHeight, grid::CELL) {
   generate();
+  for (const LandingWish &wish : wishes)
+    placeLanding(wish);
+  // Hidden only where no shift can take them, so a run never loses one.
+  std::mt19937 gen = rng::make(m_seed, rng::Stream::SCREWDRIVERS);
+  ItemSpawner(gen).hideScrewdrivers(
+      m_maze, kScrewdrivers, buildTicTacToeZones(kWidth, kHeight, kZoneThickness));
+}
+
+// ============================================================================
+// placeLanding - the room an entrance comes out in
+// ============================================================================
+// Rooms are tried nearest first (from the wished cell to the room's middle).
+// One qualifies if it is clear of every shifting strip by a cell, unradiated,
+// not already a landing, and has a stretch of top wall free for the fixture.
+// O(R log R) for R rooms, once per entrance.
+// ============================================================================
+void Underworld::placeLanding(const LandingWish &wish) {
+  const std::vector<Maze::Room> zones =
+      buildTicTacToeZones(kWidth, kHeight, kZoneThickness);
+  auto permanent = [&](const Maze::Room &r) {
+    return std::none_of(zones.begin(), zones.end(), [&](const Maze::Room &z) {
+      return r.x <= z.x + z.width + 1 && r.x + r.width >= z.x - 1 &&
+             r.y <= z.y + z.height + 1 && r.y + r.height >= z.y - 1;
+    });
+  };
+  auto holds = [](const Maze::Room &r, int x, int y) {
+    return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
+  };
+  // Open floor that is not somebody's way through: no item, no door beside it.
+  auto free = [&](int x, int y) {
+    if (m_maze.getCell(x, y) != Maze::CELL_ROOM ||
+        m_maze.getItem(x, y) != ItemType::NONE)
+      return false;
+    for (int d = 0; d < 4; ++d) {
+      const int dx[] = {1, -1, 0, 0}, dy[] = {0, 0, 1, -1};
+      if (m_maze.getCell(x + dx[d], y + dy[d]) == Maze::CELL_CORRIDOR)
+        return false;
+    }
+    return true;
+  };
+
+  std::vector<Maze::Room> rooms = m_maze.getRooms();
+  auto far = [&](const Maze::Room &r) {
+    const int dx = 2 * r.x + r.width - 2 * wish.cx, dy = 2 * r.y + r.height - 2 * wish.cy;
+    return dx * dx + dy * dy;
+  };
+  std::stable_sort(rooms.begin(), rooms.end(), [&](const Maze::Room &a, const Maze::Room &b) {
+    return far(a) < far(b);
+  });
+
+  const int half = wish.type == EntranceType::LIFT ? 1 : 0; // a lift is 3 wide
+  for (const Maze::Room &r : rooms) {
+    const int mx = r.x + r.width / 2, my = r.y + r.height / 2;
+    if (!permanent(r) || m_maze.getRadiationLevel(mx, my) > 0 ||
+        std::any_of(m_landings.begin(), m_landings.end(),
+                    [&](const Landing &l) { return holds(r, l.x, l.y); }))
+      continue;
+
+    if (wish.type == EntranceType::SINKHOLE) {
+      // Lands on open floor, as near the middle as the furniture allows.
+      int x, y;
+      if (!m_maze.findNearestEmptyItemCell(mx, my, 2, x, y) || !free(x, y) || !holds(r, x, y))
+        continue;
+      m_landings.push_back({x, y});
+      return;
+    }
+    // Along the top wall, from the middle outwards.
+    for (int i = 0; i < 2 * r.width; ++i) {
+      const int x = mx + (i % 2 ? (i + 1) / 2 : -(i / 2)), y = r.y;
+      bool fits = true;
+      for (int dx = -half; dx <= half && fits; ++dx)
+        fits = holds(r, x + dx, y) && free(x + dx, y) && free(x + dx, y + 1) &&
+               m_maze.getCell(x + dx, y - 1) == Maze::CELL_WALL &&
+               m_maze.getCell(x + dx, y - 2) == Maze::CELL_WALL;
+      if (!fits)
+        continue;
+      const ItemType fixture = wish.type == EntranceType::HATCH  ? ItemType::LADDER
+                               : wish.type == EntranceType::VENT ? ItemType::VENT_DUCT
+                                                                 : ItemType::LIFT_DOOR;
+      for (int dx = -half; dx <= half; ++dx)
+        m_maze.setItem(x + dx, y, fixture);
+      m_maze.setItemState(x, y, (int)m_landings.size() + 1);
+      m_landings.push_back({x, y + 1, x, y});
+      return;
+    }
+  }
+  // Not seen in practice. Landing i must stay entrance i, so come out at the
+  // spawn room rather than leave a gap.
+  debuglog::log("MAZE", "no room for a %s near (%d, %d); using the spawn",
+                entranceId(wish.type), wish.cx, wish.cy);
+  m_landings.push_back({m_maze.toGridX(m_spawn.x), m_maze.toGridY(m_spawn.y)});
+}
+
+int Underworld::landingBeside(int x, int y) const {
+  for (size_t i = 0; i < m_landings.size(); ++i) {
+    const Landing &l = m_landings[i];
+    if (l.exitX < 0)
+      continue;
+    // In front of any of a lift's three cells counts.
+    const int half = m_maze.getItem(l.exitX, l.exitY) == ItemType::LIFT_DOOR ? 1 : 0;
+    const int dx = std::abs(m_maze.wrapX(x) - l.exitX), dy = m_maze.wrapY(y) - l.exitY;
+    if ((dy == 1 && dx <= half) || (dy == 0 && dx == half + 1))
+      return (int)i;
+  }
+  return -1;
 }
 
 // The first layout and its items are one system with one stream, seeded with
@@ -88,7 +194,7 @@ std::vector<Maze::Room> Underworld::buildTicTacToeZones(int width, int height,
 
 void Underworld::shiftZones() {
   std::vector<Maze::Room> zones =
-      buildTicTacToeZones(m_maze.getWidth(), m_maze.getHeight(), m_zoneThickness);
+      buildTicTacToeZones(m_maze.getWidth(), m_maze.getHeight(), kZoneThickness);
 
   std::vector<std::map<ItemType, int>> removedPerZone(zones.size());
   for (size_t i = 0; i < zones.size(); ++i) {

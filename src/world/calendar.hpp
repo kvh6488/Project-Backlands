@@ -19,11 +19,11 @@
 //              the year). Offset so the run starts in mid-spring, and pushed
 //              on by seasonalDrift - extra season time accrued in the maze
 //              (wilderness §4.3), which only ever grows. Stubbed at 0 until
-//              Phase 6 connects the worlds.
+//              Phase 6 Stage 6.
 //
 // The year: spring 0-20, summer 20-40, autumn 40-60, winter 60-80. A run
-// begins at yearDay 10 (mid-spring), so Day 20 - the earliest a maze entrance
-// can open - falls in mid-summer, and the first winter starts on Day 50.
+// begins at yearDay 10 (mid-spring), so Day 10 - the earliest a maze entrance
+// can open - is the first day of summer, and the first winter starts on Day 50.
 //
 // Integer ticks, not a float of seconds: a float loses whole ticks after a
 // few hours of play, and headless replays must be byte-identical.
@@ -93,6 +93,12 @@ struct Calendar {
     return std::fmod(kStartYearDay + days, (double)kDaysPerYear);
   }
   Season season() const { return (Season)((int)yearDay() / kDaysPerSeason); }
+  // Seasons since the run's first spring, never wrapping: tells this winter
+  // from the next one.
+  int seasonCount() const {
+    const double days = (double)(clockTicks() + driftTicks) / (double)kTicksPerDay;
+    return (int)((kStartYearDay + days) / kDaysPerSeason);
+  }
   // 1-based, as a player would say it: "day 3 of autumn".
   int dayOfSeason() const { return (int)yearDay() % kDaysPerSeason + 1; }
 };
