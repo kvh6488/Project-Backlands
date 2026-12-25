@@ -10,15 +10,15 @@
 
 A **2D top-down survival game in two worlds** — a pristine wilderness island above, and a psychological-horror maze below — built as a **portfolio-grade engineering showcase**. Every gameplay mechanic maps to a specific CS/math concept.
 
-**Premise (wilderness §1).** The year is 2100. You live alone with your wife on a wild island — hunting, fishing, foraging. One day she goes missing. You keep surviving, range further, and eventually find a way into something underneath.
+**Premise (wilderness §1).** The year is 2100. You live alone with your wife, Lisa, on a wild island — hunting, fishing, foraging. She is out on a trip when the game starts, and by Day 10 she has not come back. You keep surviving, range further, and go down into something underneath.
 
 **Hub and spoke (wilderness §2).**
 - **The Overworld** — the persistent hub. Beautiful, peaceful, never corrupted. Threats are the elements, hunger, injury, weather. Time is **cyclical** (seasons). Tech is bushcraft. Terrain never moves.
 - **The Underworld (the maze)** — the dangerous spoke you dive into and retreat from. Liminal, hostile, claustrophobic. Threats are radiation, mobs, darkness and a shifting layout. Time is **monotonic** — it only ever gets worse. Tech is old-world salvage.
 
-**The core loop (wilderness §3).** Survive on the surface → range outward → prepare a dive → find an entrance (never before Day 20) → dive for what the surface cannot give you → return and reinvest → repeat, deeper. **The score is days survived.** Pure surface survival plateaus — the maze is the only path to a long run.
+**The core loop (wilderness §3).** Survive on the surface → range outward → prepare a dive → find an entrance (never before Day 10) → dive for what the surface cannot give you → return and reinvest → repeat, deeper. **The score is days survived.** Pure surface survival plateaus — the maze is the only path to a long run.
 
-**Escalation (wilderness §4.2).** Maze difficulty does not read the calendar. It is anchored to player events in three stages: dormant until you **find** an entrance, slow and linear from discovery, exponential from your first time **inside**. Escalation drives maze shift aggression, layout confusion, radiation strength/spread and mob spawn rates.
+**Escalation (wilderness §4.2).** Maze difficulty climbs in three stages: dormant until **Day 10 has passed and you have found an entrance**, slow and linear from then on, exponential from your first time **inside**. Escalation drives maze shift aggression, layout confusion, radiation strength/spread and mob spawn rates.
 
 **Gameplay pillars:**
 - **Two worlds, two toolkits** — fire above, batteries below; abundant-but-slow bushcraft vs scarce-but-powerful salvage.
@@ -149,7 +149,7 @@ The surface now matches the maze's standard: generated from a seed, rendered on 
 ### Phase 5 (COMPLETE) — Seasons & the Day Counter
 The surface's clock (wilderness §4).
 
-**The calendar (built).** `Calendar` (`world/calendar.hpp`) lives in `Run` and is one integer: fixed-step ticks since the run began. Day, time of day, season and year day are all derived from it. A day lasts **15 real minutes**; a season is **20 days**, so a year is **80**. A run starts on **Day 0 at 08:00 in mid-spring** (year day 10). That puts Day 20, the earliest a maze entrance can open, in **mid-summer**, and the first winter starts on Day 50. Both states advance the clock one tick per update, so it runs at one rate in both worlds. `seasonalDrift` is a field on the calendar, stubbed at 0 until Phase 6.
+**The calendar (built).** `Calendar` (`world/calendar.hpp`) lives in `Run` and is one integer: fixed-step ticks since the run began. Day, time of day, season and year day are all derived from it. A day lasts **15 real minutes**; a season is **20 days**, so a year is **80**. A run starts on **Day 0 at 08:00 in mid-spring** (year day 10). That puts Day 10, the earliest a maze entrance can open, on the **first day of summer**, and the first winter starts on Day 50. Both states advance the clock one tick per update, so it runs at one rate in both worlds. `seasonalDrift` is a field on the calendar, stubbed at 0 until Phase 6.
 
 **Temperature and snow (built).** Every tile keeps a fixed base temperature t0 (it falls with height, plus broad noise). The season slides one number, the **snow line**, along that scale: `°C = 25 × (t0 − snowLine(yearDay))` plus a ±4 °C daily swing. Snow lies where the daily mean is below 0 °C, on grass, forest and mountain only; wetland, beach and coastal sand never take snow. `Climate` (`world/climate.hpp`) sets the snow line's key values from **this island's own temperature distribution**, so every seed hits the targets:
 
@@ -181,13 +181,65 @@ Structural work that Phase 6 depends on, from the 06-10-2026 architecture review
 - **Tooling hardening (built).** `-Wall -Wextra -Werror` on our code; ImGui and rlImGui pinned to commits; the game compiled once as `backlands_core`; `DebugOverlay` behind the `DevPanel` interface, with a `mingw-ship` preset that leaves out `dev/` and ImGui; a GitHub Actions workflow, started by hand, that runs the tests and every scenario, plain and under ASan + UBSan.
 
 ### Phase 6 — Two Worlds Connected
-The overworld ↔ maze round trip, and with it a playable core loop.
-- **World transition** — `Run` carries the player and inventory between `OverworldState` and `MazeState`.
-- **Entrances** (wilderness §5) — 2–4 per maze spawn, **never before Day 20**. Sinkhole (one-way fall) and seasonal entrances first; ventilation stacks need the screwdriver and the freight lift needs power, so those land with their items.
-- **Set pieces** — hand-authored prefabs (ruins, standing stones, abandoned cabins, entrances) sited by constraint: biome, height, distance from siblings and water.
-- **Escalation anchors** — `discoveryDay` and `entryDay` recorded on first find and first entry (the curve itself is Phase 8).
-- **Seeding curiosity** (wilderness §18.4) — let the player know something is underground long before Day 20: a sealed structure, a document, a sound.
-- Open: do entrance locations survive the maze's shifting zones?
+The overworld ↔ maze round trip, and with it a playable core loop. Entrance rules decided 25-12-2026. **First batch: Stages 1–3**, then a play-test.
+
+**The entrances**
+
+| Type | Where | Going down | Coming up | Seasons |
+|---|---|---|---|---|
+| **Hatch** | Any eligible land | Pried with a stick, which leaves the bag and props it open; costs stamina, never fails if there is enough | Ladder | Shut by snow and flood |
+| **Ventilation stack** | Any eligible land | Needs the screwdriver, which is kept | Opens freely | Shut by snow and flood |
+| **Freight lift** | Commonly higher ground: grassland, forest, mountain. Never coastal | Opens freely; needs power once power exists | Opens freely, until power | Immune |
+| **Sinkhole** | Wetland only | Walk in and fall; costs health | One-way: no way up | Not affected |
+
+- **Count.** 4–6 per run. Four means one of each; a fifth and sixth are always hatches.
+- **Eligible land** is at least 50 tiles from the ocean and never beach; coastal ground is allowed but less common. Measured: 85–87 % of land on six seeds, and all 30 seeds tried have eligible wetland for the sinkhole.
+- **Spacing.** At least 500 tiles apart, with no rule per quarter. The nearest to the spawn is 700–1,000 tiles away (3–4 minutes' walk).
+- **Where they lead.** Position is kept: an entrance's place on the island decides its room, so north-west above is north-west below. The link is by relative position, not true overlap. Landing rooms are ordinary rooms and permanent; a maze shift only changes the routes between them.
+
+**Discovery and Day 10**
+- Entrances are visible from Day 0 but locked, and a sinkhole is only cracked, sunken ground. Trying a locked one with `O` gives a line of thought.
+- Coming within 5 tiles of an unopened entrance **discovers** it: "I wonder what is down there", once per entrance.
+- On Day 10 a normal thought box says that Lisa, his wife, has not been back in a while and may be trapped down below. It waits if the player is underground or in a menu. The entrances unlock and the sinkhole opens.
+- The maze's slow linear growth starts once **both** have happened: Day 10 has come and an entrance has been discovered. With nothing discovered, the prompt shows and nothing grows.
+- A map marks an entrance only if it is crafted in that region after the entrance was discovered.
+
+**Sticks, stamina and health** (starting values, to tune in play)
+
+| | Value |
+|---|---|
+| Sticks | Loose on forest floors, or snapped off a tree for stamina. Loose ones return after a few days |
+| Stamina drain | Walking empties a full bar in 5 minutes |
+| Stamina recovery | Only standing still: 3 minutes from empty to full |
+| At zero stamina | Half speed, and no prying, pushing or snapping branches |
+| Prying a hatch | Half the stamina bar |
+| Sinkhole fall | 20 % health |
+| Forced push | 35 % health and half the stamina bar |
+| Healing | Eating a plain mushroom (it does nothing today) |
+| Zero health | Cannot be reached until Phase 7 adds death |
+| Screwdriver | About 5 per maze, in cupboards |
+
+Both bars sit top right and are plain test versions.
+
+**Seasons**
+- **Winter** snow buries a hatch or vent until the thaw. **Spring** melt floods those on wetland or beside rivers and lakes for the first 10 days. Neither can be opened from above while shut. Being shut by a season destroys the stick, so a hatch needs a new one afterwards.
+- **Pushing out.** From below, a shut hatch or vent gets one push with a 40 % chance. A failure shuts it from below for the rest of the season. From above a new stick still opens it, unless snow or water lies on it.
+- **Drought.** Every other summer on average, for its last 10 days. Each has a 45 % chance of exposing a rare extra hatch or vent on a lake bed, on top of the 4–6. When the lake returns it counts as flooded.
+- **Extreme weather, visuals only.** One event on a random day of each season, lasting 8–12 real minutes: storm, blizzard in winter, or heatwave in summer. It does no damage until Phase 11.
+- **Snapped stick.** If the player climbed down a hatch in extreme weather and is still below 5 minutes later with the weather still going, there is a 10 % chance the stick snaps and shuts the hatch.
+- **Season drift is 3×** while below; the day counter keeps normal speed.
+
+**Landmarks.** About half the entrances stand by a large one (ruins, a full stone circle) and the rest by a small one (a single standing stone, a collapsed shack). About as many landmarks again stand where there is no entrance.
+
+**Stages** — each tested before the next.
+1. **Transition.** Give both states an arrival tile (generalising `SpawnOverride`), swap through the `requestState` mailbox, and add a debug button to change worlds. Runs start on the surface; scenarios still default to the maze. `OverworldState` must also handle player events: today a blackout on the surface would teleport the player to a random room on the next descent.
+2. **Placement, data only.** A `Site` has a kind, tile and footprint, chosen once per island from the rules above as a pure function of the seed; chunks keep props off it. The bounds of the eligible land are scaled to the 250×150 maze, then snapped to the nearest unradiated room clear of the shifting strips (~300 of 550 rooms). The snap is typically 5 cells but up to 23 above a strip, so entrances are not placed there. Existing seeds keep their mazes. Phase 8 must keep these rooms clear when it widens the strips. The debug map shows the sites.
+3. **The four entrances.** Discovery, the lock, Lisa's prompt, sticks, the screwdriver, both bars, and going down and up through each type. `O` widens from "open cupboard" to "interact". Climb, fall and lift ride reuse the walk frames, with one or two generated frames at most: usable for testing, not polished. The packs have a lift door, a vent, ladders and a screwdriver; the hatch and sinkhole may need PixelLab.
+4. **Seasons.** Snow, flood, the push, drought, basic extreme weather and the stick snap.
+5. **Landmarks.** Large, small and the empty ones.
+6. **Drift and maps.** 3× drift, the growth anchors recorded in `Run` (the curve itself is Phase 8), and entrances on crafted maps. Then update `CLAUDE.md`.
+
+**Known limits.** Day 10 is about two and a half real hours in and sleep only arrives in Phase 7, so play-test with `--day 10`. The lift is the one exit no season can shut; once it needs power, a player can be sealed in. The maze still wraps, so its west edge leads to its east edge.
 
 ### Phase 7 — Core Loop: Survival, Sleep, Death & Main Menu
 - **First: split `Player` and add an event queue** *(from the 06-10-2026 review)*. `Player` currently holds movement, collision, inventory, recipes, the trip state machine and ten `pollEventX` flags; survival meters and mobs would pile onto it. Pull out a shared entity core (position, collision) that mobs reuse in Phase 8, with vitals and the trip as their own parts; replace the per-flag polling with one typed event queue that states drain. Thin `MazeState::update` the same way (popups and debug triggers out of the gameplay path).
@@ -202,7 +254,7 @@ The overworld ↔ maze round trip, and with it a playable core loop.
 
 ### Phase 8 — Mobs & Maze Escalation
 - **First: fixed-step accumulator.** The loop runs one 1/60 s tick per rendered frame, so a frame over 16.7 ms slows the game rather than catching up. Fine at today's ~0.9 ms; switch to an accumulator (still deterministic) before flow fields and mob pools raise the cost.
-- **Escalation curve** — three stages anchored on `discoveryDay` / `entryDay` (wilderness §4.2), driving shift aggression, layout confusion, radiation strength/spread and mob spawn rates.
+- **Escalation curve** — three stages: dormant, linear from `stirDay`, exponential from `entryDay` (wilderness §4.2), driving shift aggression, layout confusion, radiation strength/spread and mob spawn rates.
 - **Navigation & combat:**
   - Dijkstra flow-field generation.
   - Mob state machine: idle → patrol → track-scent → chase → attack.
@@ -385,7 +437,7 @@ These are **starting points, not final decisions** — each will be researched a
 ### Macro Simulations & Territory
 | Concept | Approach | Used For |
 |---|---|---|
-| **Event-Anchored Escalation** | Piecewise curve: zero until discovery, linear from `discoveryDay`, banked linear + `B(e^{C(day−entryDay)} − 1)` from `entryDay` — continuous by construction. | Maze difficulty |
+| **Event-Anchored Escalation** | Piecewise curve: zero until `stirDay`, linear from then, banked linear + `B(e^{C(day−entryDay)} − 1)` from `entryDay` — continuous by construction. | Maze difficulty |
 | **Mathematical Population Modelling** | Discretised non-linear Lotka-Volterra (predator-prey) differential equations. | Surface wolves vs deer across seasons; possibly radiation vs cure |
 | **Frontier Expansion Search** | Bidirectional BFS as spatial execution engine. Maps the boundary of competing forces across the grid, modifying local cost-maps. | Radiation/cure territory expansion |
 

@@ -10,9 +10,9 @@
 
 The year is **2100**. You live alone with your wife in the wilderness — hunting, fishing, foraging, working the land. It is a beautiful, quiet, self-sufficient life, and the world above is **pristine**. There is no visible apocalypse, no ruin, no contamination on the surface. Whatever happened to the old world happened a long time ago and left the land clean.
 
-**One day your wife goes missing.** That is the inciting incident, and the game starts there.
+**Your wife, Lisa, is out on a trip when the game starts.** On Day 10 she still has not come back, and you begin to wonder whether she is trapped down below. That is the inciting incident, and it is what opens the maze.
 
-You have to keep surviving — the land does not care that she's gone — but now you have a second reason to range further than your camp: the seasons force you to move, resources force you to move, and so does the possibility that she is out there somewhere.
+You have to keep surviving — the land does not care that she's gone — but from then on you have a second reason to range further than your camp: the seasons force you to move, resources force you to move, and so does the possibility that she is out there somewhere.
 
 Eventually, you stumble across an entrance to something underneath.
 
@@ -45,7 +45,7 @@ The game is **hub and spoke**. The wilderness is the persistent hub; the maze is
 1. **Survive on the surface.** Hunt, fish, forage, build shelter, manage hunger/thirst/temperature, prepare for the season turning.
 2. **Range outward.** Seasons and resource depletion push you to keep moving and exploring rather than turtling in one spot.
 3. **Prepare.** A dive has to be provisioned from the surface — food, water, light, gear. You cannot live off the maze.
-4. **Find an entrance.** (Not before Day 20 — see §7.)
+4. **Find an entrance.** (Not before Day 10 — see §7.)
 5. **Dive.** Take what you can carry, get what the surface cannot give you, get out before your light, food, or luck runs out.
 6. **Return and reinvest.** Bring old-world tech up, and use it to survive longer above.
 7. **Repeat, deeper.** The maze gets permanently worse every day. Your gear has to keep pace.
@@ -58,39 +58,38 @@ The game is **hub and spoke**. The wilderness is the persistent hub; the maze is
 
 ## 4. Time — One Counter, Two Readings
 
-**There is a single day counter, and it starts at Day 0 when the run starts.** It never resets, never branches, and never runs at a different rate in one world than the other. It is the score, and it is what every unlock gate is measured against — including the Day 20 point at which maze entrances can begin to spawn. To the player it is always the same, simple, honest number: *how many days have I survived?*
+**There is a single day counter, and it starts at Day 0 when the run starts.** It never resets, never branches, and never runs at a different rate in one world than the other. It is the score, and it is what every unlock gate is measured against — including the Day 10 point at which the maze entrances unlock. To the player it is always the same, simple, honest number: *how many days have I survived?*
 
 What differs between the two worlds is **what each system does with that number**. The surface reads it cyclically. The maze doesn't read it directly at all — maze difficulty is anchored to what the *player* has done, not to the calendar (§4.2).
 
 ### 4.1 The Overworld Reading (cyclical)
 The surface reads the day count **cyclically** — day within the year, wrapping. Seasons wheel: spring → summer → autumn → winter → spring. Drives temperature, animal populations, plant availability, water (melt/freeze/flood), and which entrances are open. It is predictable and it repeats. You can learn it and plan against it.
 
-**The numbers (decided 06-10-2026).** A day is 15 real minutes; a season is 20 days; the year is 80. A run starts in mid-spring, so the Day 20 entrance gate falls in mid-summer and the first winter begins on Day 50. Snow is laid by temperature alone: none in summer, the alpine peaks in late spring and early autumn, 70 % of the mountains at the turn of winter, and in midwinter the coldest third of the island — out over the grass and forest of the interior, but never on wetland or sand.
+**The numbers (decided 06-10-2026).** A day is 15 real minutes; a season is 20 days; the year is 80. A run starts in mid-spring, so the Day 10 entrance gate falls on the first day of summer and the first winter begins on Day 50. Snow is laid by temperature alone: none in summer, the alpine peaks in late spring and early autumn, 70 % of the mountains at the turn of winter, and in midwinter the coldest third of the island — out over the grass and forest of the interior, but never on wetland or sand.
 
 ### 4.2 The Underworld Reading (monotonic, three stages)
 
-Maze difficulty is **not** read off the run's day count. It is anchored to **player events**, and it escalates in three distinct stages:
+Maze difficulty is **not** read off the run's day count. It escalates in three distinct stages: the second needs both Day 10 and a discovered entrance, the third begins when the player first goes in.
 
 | Stage | Begins | Escalation |
 |---|---|---|
-| **1 — Dormant** | Day 0 | **None.** Entrances cannot spawn before Day 20, and until you find one there is nothing running. |
-| **2 — Discovered** | The day you **first find an entrance** | **Slow, linear.** The maze has noticed you. It stirs, gently, whether or not you go in. |
+| **1 — Dormant** | Day 0 | **None.** Entrances can be seen but are locked. |
+| **2 — Stirring** | The later of **Day 10**, when Lisa's absence unlocks the entrances, and the day you **first find one** | **Slow, linear.** It stirs, gently, whether or not you go in. |
 | **3 — Entered** | The day you **first go inside** | **Proper pace, exponential.** You are in it now, and it starts climbing in earnest. |
 
 Escalation drives maze shift aggression, layout confusion, radiation strength and spread rate, and mob spawn rates — as already specified in [roadmap.md](roadmap.md) §1.
 
-**Why this is better than anchoring to Day 20.** The clock starts when the *player* commits, not when the calendar says so, which means:
+**Why it is anchored this way.** The clock starts when the *player* commits, never earlier than the story allows (decided 25-12-2026):
 
-- **Discovery is a real decision with a cost.** Finding an entrance is not free information — it starts the slow clock. A player who deliberately avoids scouting for entrances is genuinely delaying the whole escalation curve, and that's a legitimate (if ultimately doomed) strategy.
-- **Two-stage commitment.** You can find an entrance early and then take your time preparing, paying only the slow linear rate while you get your camp, food and gear in order. The moment you actually step inside, the curve turns over into its steep phase. That's a deliberate, legible, player-controlled escalation trigger.
-- **No one is punished for taking the wilderness seriously.** A cautious player who spends 60 days learning to survive above doesn't get ambushed by a 40-day-old maze on their first dive. The maze they meet is always young when they meet it.
+- **Discovery has a cost.** A player who has not come across an entrance is told about Lisa on Day 10 and nothing else happens. Finding an entrance early is free until Day 10, then starts the slow clock.
+- **Two-stage commitment.** After that the player can prepare for as long as they like at the slow linear rate. The curve only turns over into its steep phase when they step inside.
 
 **Curve shape (continuous by construction):**
 
 ```
-if not discovered:        escalation = 0
-else if not entered:      escalation = A * (day - discoveryDay)                    // slow, linear
-else:                     escalation = A * (entryDay - discoveryDay)               // banked linear
+if not stirring:          escalation = 0
+else if not entered:      escalation = A * (day - stirDay)                        // slow, linear
+else:                     escalation = A * (entryDay - stirDay)                   // banked linear
                                      + B * (exp(C * (day - entryDay)) - 1)         // exponential, starts at 0
 ```
 
@@ -105,14 +104,14 @@ Once stage 2 begins, **the curve climbs whether or not you go back down.** A win
 ```
 day            // authoritative. Ticks at the normal rate everywhere. Score + unlock gates.
 seasonalDrift  // extra season-time accrued while in the maze. Only ever increases.
-discoveryDay   // unset until the first entrance is found
+stirDay        // max(10, day the first entrance was discovered); unset until then
 entryDay       // unset until the first time the player goes inside
 
 season     = seasonOf(day + seasonalDrift)   // wraps modulo year length
-escalation = escalationOf(day, discoveryDay, entryDay)   // per the curve above; ignores drift
+escalation = escalationOf(day, stirDay, entryDay)   // per the curve above; ignores drift
 ```
 
-The day counter stays clean and exploit-proof, the drift makes the maze feel temporally wrong, and the two event anchors put the difficulty curve's start in the player's hands.
+The day counter stays clean and exploit-proof, the drift makes the maze feel temporally wrong, and the two anchors put the difficulty curve's start in the player's hands.
 
 ### 4.3 Time Dilation — the seasons run fast, the day counter does not
 
@@ -129,18 +128,19 @@ Net effect: the maze is temporally wrong, the player feels it, the scoreboard st
 
 ## 5. The Entrances
 
-Entrances are **discovered, plural, and varied**. Finding a new one is real progress — it's a shortcut past known territory and a different drop point into the network.
+Entrances are **discovered, plural, and varied**. Finding a new one is real progress — it's a shortcut past known territory and a different drop point into the network. The full rules, decided 25-12-2026, are in [roadmap.md](roadmap.md) Phase 6; this is the reasoning.
 
-**Each maze spawn has on average 2–4 entrances.**
+- **Position is kept.** An entrance in the island's north-west drops you into the maze's north-west. Landing is never random, so what the player knows of the surface helps them navigate below and choose which exit to make for. This matters most in early runs. Entrances are permanent: a maze shift changes the routes between them, never the rooms they open into.
+- **Always 4–6, always one of each type.** Extra ones are hatches, the most useful kind.
+- **Visible but locked until Day 10.** The player knows something is down there long before they can reach it (§18.4).
+- **Seasons threaten the way out, not only the way in.** Snow and floods shut hatches and vents. From below you can try to force one, but it hurts and usually fails, and a failure shuts it for the season. With seasons running 3× faster below, staying too long is a real risk.
 
-**Entrance types:**
-
-| Type | Behaviour |
+| Type | Role |
 |---|---|
-| **The sinkhole / hole in the ground** | **One-way. You fall in and you cannot climb out.** Easy to enter — often by accident — and the entire problem becomes finding another way up. The most Backrooms-appropriate entrance in the game. |
-| **Seasonal entrances** | Only accessible or even *visible* in certain seasons. A service door swamped by spring melt and frozen shut in winter, passable only in late summer. A hatch you can only reach when the ground is frozen hard enough to walk on. This ties surface season directly to maze access and forces the year to have a rhythm: prepare in the warm months, dive in the window, survive winter on what you carried back. |
-| **Ventilation stacks** | Sealed with bolts. Require the screwdriver (roadmap Phase 12 item, needed earlier for this). |
-| **Freight lift** | Needs power. A mid-game unlock that converts a one-way fall into a repeatable, survivable route. |
+| **Hatch** | The usual early entrance, two-way. Propped open with a stick, which can snap in extreme weather. |
+| **Sinkhole** | One-way. You fall in and you cannot climb out, so the problem becomes finding another way up. The most Backrooms-appropriate entrance in the game. |
+| **Ventilation stack** | Needs the screwdriver to get in, but opens freely from below: a way out before it is a way in. |
+| **Freight lift** | Rare, on higher ground, and immune to the seasons. The dependable route, which is why it will need power. |
 
 ---
 
@@ -176,7 +176,7 @@ The **no-pause rule may survive even if saving is added**, since it's doing real
 
 Systems and items unlock at **day thresholds**, so the late game gets *more* interesting rather than just harder.
 
-- **Maze entrances cannot spawn before Day 20.** Twenty days of pure wilderness survival first. This teaches the survival systems properly, makes the discovery of the first entrance a genuine event, and means the horror half is earned rather than handed over. Day 20 gates *availability* only — the difficulty curve doesn't start until you actually find an entrance, and doesn't reach its real pace until you go in (§4.2). The maze is always at its gentlest when you first meet it, however long you took to get there.
+- **Maze entrances are locked until Day 10.** They can be seen, but not opened: ten days of pure wilderness survival first. This teaches the survival systems properly, makes the first descent a genuine event, and means the horror half is earned rather than handed over. The maze's slow growth also needs a discovered entrance, and it doesn't reach its real pace until you go in (§4.2).
 - **Other systems and items unlock at later day counts.** (Specific gates TBD.) The dog is mid-game. Deeper maze systems, the chemical lab, hydroponics, and the advanced tech tiers sit further out still.
 
 This also gives the run a *shape*: early game is bushcraft, mid game is the first dives, late game is a fully-equipped operation running supply lines between two worlds.
@@ -498,10 +498,10 @@ Triage is what makes preparation matter: food *or* batteries, not both. Several 
 ### 18.3 The maze has to stay frightening after mastery
 Horror decays with exposure. Shifting layouts help, and the tonal boundary (§2) does real work by resetting the player's baseline every time they surface — but familiarity still erodes dread. Escalating numbers alone will not sustain it: a Day 200 maze that is merely *more* of the Day 40 maze is a chore with higher stats. Plan for **novelty injection at depth** — new room types, new rules, things that behave differently rather than harder.
 
-### 18.4 Twenty days before the hook is a retention risk
-The Day 20 gate is excellent for immersion and earns the reveal properly. It is also a long time to ask a new player to wait, and a serious problem for a Steam demo where you have roughly fifteen minutes to convince someone.
+### 18.4 Ten days before the hook is a retention risk
+The Day 10 gate (cut from Day 20 on 25-12-2026) is excellent for immersion and earns the reveal properly. It is also a long time to ask a new player to wait, and a serious problem for a Steam demo where you have roughly fifteen minutes to convince someone.
 
-Mitigation worth designing early: let players *know* there is something underground long before they can reach it — a rumour in the wife's belongings, a distant concrete structure visible but sealed, a document, a sound. Curiosity can be seeded on Day 1 even if access is gated to Day 20. **The gate should withhold the maze, not the knowledge that a maze exists.**
+Mitigation worth designing early: let players *know* there is something underground long before they can reach it — a rumour in the wife's belongings, a distant concrete structure visible but sealed, a document, a sound. Curiosity can be seeded on Day 1 even if access is gated to Day 10. **The gate should withhold the maze, not the knowledge that a maze exists.**
 
 ### 18.5 The battery death spiral needs to be legible, not sudden
 Spending batteries to go get batteries (§12.1) is one of the strongest tensions in the design — but only if the player can *see it coming*. If they discover they're below the threshold only when they're already stranded, it reads as an unfair loss rather than a bad decision. The player needs enough information to recognise "I have two more dives in me" several days out.
@@ -525,9 +525,8 @@ And the framing risk: the surface being genuinely lethal must not flatten the to
 
 ## 19. Open Questions
 
-- **Exact seasonal acceleration ratio while below.** How many surface days should a long dive cost? Needs playtesting against how long a satisfying dive actually is.
+- **Exact seasonal acceleration ratio while below.** Set to 3× for Phase 6 (25-12-2026). Still needs playtesting against how long a satisfying dive actually is.
 - **Escalation curve constants** (`A` linear rate, `B`/`C` exponential rate — §4.2). Specifically: does a true exponential end runs with *pressure* or with *a wall*? If it's a wall, drop `C`, add a soft cap, or switch to a logistic curve that flattens at a brutal-but-playable ceiling.
-- **Does discovering further entrances after the first do anything to escalation?** Recommend no — only the first discovery and first entry anchor the curve, or scouting becomes self-punishing.
 - **Mushroom sustenance numbers.** How much does a mushroom actually buy you, is there any water source below at all, and does carried food spoil at the accelerated rate?
 - **Does *any* lore persist across runs?** A persistent lore/document codex (knowledge carries over, items never do) would let the wife thread build across runs instead of resetting every death. Worth deciding early — it changes how documents are written.
 - **Does the no-pause rule survive** if single-slot saving is added? (Recommend yes — it's doing real work for the horror, and camp-only saving already makes the maze unsaveable.)
@@ -535,7 +534,7 @@ And the framing risk: the surface being genuinely lethal must not flatten the to
 - **What forces movement across the surface map?** Seasons and resource depletion are the stated drivers. Needs concrete numbers — how fast a valley depletes, how far you must range, how many seasonal camps a run realistically sustains.
 - **Cabin degradation rate.** Fast enough that abandoning one has teeth, slow enough that maintenance isn't a chore. This number decides whether the nomadic loop feels like planning or like babysitting.
 - **Level 2 descent** (roadmap Phase 12) — still in, and now reads as a third layer below the maze. Needs re-siting within the new structure.
-- **Do maze entrance locations persist across the shifting zones,** or can a regeneration event bury the way you came in? (Very good horror, potentially very unfair.)
+- **Maze entrances and shifting zones — settled** (25-12-2026): entrances are permanent (§5).
 - **Tile spec — settled** (2026-09-11). It lives in code as `src/core/grid.hpp` and reads: every sheet is authored at **16 art px per world cell** and drawn at exactly **2×**, so a cell is 32 canvas px and one art pixel is a 2×2 block; sprites address sheets in whole tiles (`grid::srcTile`) and their destination rectangles are derived from the source (`grid::destFor`), so no draw site carries a scale of its own. Tall props stand on their floor cell and grow upward (`grid::standingOn`). The canvas is blitted to the window at 1 / 1.5 / 2 / 3 so an art pixel stays a whole number of screen pixels. Pixel Crawler is natively 16px and needs nothing; a 32-based pack (`Mobs/`) must be halved with `tools/downsample_sheet.py` before it enters `assets/`. The master palette is settled too (`docs/palette.md`). Still open from the original question: the 3/4-view convention.
 - **Rivers, world shape, size — settled** (05-10-2026, §16.1/§16.5): downhill rivers with priority-flood lakes; a finite island in a ≥500-tile wrapping ocean; ~2k tiles across to start, growing toward ~8k.
 - **Does height ever affect movement?** Flat and free for now (§16). Revisit with stamina — slower uphill, impassable peaks, or neither.
