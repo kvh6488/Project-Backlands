@@ -10,9 +10,9 @@
 //   Backlands.exe            -> tools unavailable; F1 does nothing
 //   Backlands.exe --dev      -> tools armed and visible; F1 hides/shows them
 //
-// This is a *runtime* gate, so the code still ships inside the binary. When
-// the game gets a real release build, wrap the DebugOverlay in a compile-time
-// flag as well so the panel is absent rather than merely hidden.
+// This is the *runtime* gate. The compile-time one is the BACKLANDS_DEV_TOOLS
+// option (the mingw-ship preset turns it off), which leaves all of dev/ and
+// ImGui out of the executable.
 //
 // --world overworld starts the run on the surface. A dev flag until Phase 6
 // gives the game a way up and down; --world maze (the default) is accepted

@@ -82,7 +82,7 @@ protected:
 // --- 1. The happy path --------------------------------------------------
 
 TEST_F(MagicBookSpawnTest, SpawnsOnHorizontalTableRoot) {
-  Maze maze(60, 60, 32, 12345);
+  Maze maze(60, 60, 32);
   std::mt19937 rng(12345);
   ItemSpawner spawner(rng);
 
@@ -97,7 +97,7 @@ TEST_F(MagicBookSpawnTest, SpawnsOnHorizontalTableRoot) {
 }
 
 TEST_F(MagicBookSpawnTest, SpawnsOnVerticalTableRoot) {
-  Maze maze(60, 60, 32, 999);
+  Maze maze(60, 60, 32);
   std::mt19937 rng(999);
   ItemSpawner spawner(rng);
 
@@ -114,7 +114,7 @@ TEST_F(MagicBookSpawnTest, SpawnsOnVerticalTableRoot) {
 // --- 2. Failure is reported, not silent ---------------------------------
 
 TEST_F(MagicBookSpawnTest, ReportsFailureWhenNoTableExists) {
-  Maze maze(60, 60, 32, 7);
+  Maze maze(60, 60, 32);
   std::mt19937 rng(7);
   ItemSpawner spawner(rng);
 
@@ -126,7 +126,7 @@ TEST_F(MagicBookSpawnTest, ReportsFailureWhenNoTableExists) {
 
 // A failed attempt must not leave the maze half-updated.
 TEST_F(MagicBookSpawnTest, FailureLeavesBookCoordinatesCleared) {
-  Maze maze(60, 60, 32, 7);
+  Maze maze(60, 60, 32);
   std::mt19937 rng(7);
   ItemSpawner spawner(rng);
 
@@ -140,7 +140,7 @@ TEST_F(MagicBookSpawnTest, FailureLeavesBookCoordinatesCleared) {
 // --- 3. The search radius actually bounds the search --------------------
 
 TEST_F(MagicBookSpawnTest, RespectsSearchRadius) {
-  Maze maze(120, 120, 32, 4242);
+  Maze maze(120, 120, 32);
   std::mt19937 rng(4242);
   ItemSpawner spawner(rng);
 
@@ -156,7 +156,7 @@ TEST_F(MagicBookSpawnTest, RespectsSearchRadius) {
 // The radius is EUCLIDEAN, not Chebyshev. A table at (+15, +15) is 21.2 tiles
 // away and must be rejected even though both axes are individually under 20.
 TEST_F(MagicBookSpawnTest, RadiusIsEuclideanNotChebyshev) {
-  Maze maze(120, 120, 32, 555);
+  Maze maze(120, 120, 32);
   std::mt19937 rng(555);
   ItemSpawner spawner(rng);
 
@@ -168,7 +168,7 @@ TEST_F(MagicBookSpawnTest, RadiusIsEuclideanNotChebyshev) {
 }
 
 TEST_F(MagicBookSpawnTest, SpawnedTableIsWithinRadius) {
-  Maze maze(120, 120, 32, 31337);
+  Maze maze(120, 120, 32);
   std::mt19937 rng(31337);
   ItemSpawner spawner(rng);
 
@@ -192,7 +192,7 @@ TEST_F(MagicBookSpawnTest, SpawnedTableIsWithinRadius) {
 // the table rectangle from the root tile, so a book on a non-root half would
 // be positioned against a rectangle that does not exist.
 TEST_F(MagicBookSpawnTest, IgnoresNonRootTableTiles) {
-  Maze maze(60, 60, 32, 24680);
+  Maze maze(60, 60, 32);
   std::mt19937 rng(24680);
   ItemSpawner spawner(rng);
 
@@ -217,7 +217,7 @@ TEST_F(MagicBookSpawnTest, AlwaysChoosesAnActualCandidate) {
   const std::vector<std::pair<int, int>> roots = {{32, 30}, {30, 34}, {36, 36}};
 
   for (unsigned int seed = 0; seed < 100; ++seed) {
-    Maze maze(60, 60, 32, seed);
+    Maze maze(60, 60, 32);
     std::mt19937 rng(seed);
     ItemSpawner spawner(rng);
 
@@ -242,7 +242,7 @@ TEST_F(MagicBookSpawnTest, AlwaysChoosesAnActualCandidate) {
 // Without this, "reproduce with --seed N" would be a lie for this feature.
 TEST_F(MagicBookSpawnTest, DeterministicForAFixedSeed) {
   auto run = [](unsigned int seed) {
-    Maze maze(60, 60, 32, seed);
+    Maze maze(60, 60, 32);
     std::mt19937 rng(seed);
     ItemSpawner spawner(rng);
 
@@ -265,7 +265,7 @@ TEST_F(MagicBookSpawnTest, DeterministicForAFixedSeed) {
 // the book with nowhere to go.
 TEST_F(MagicBookSpawnTest, FullPipelinePlacesBookOnGeneratedTable) {
   const unsigned int seed = 1788480606; // the "radiation" debug fixture
-  Maze maze(250, 150, 32, seed);
+  Maze maze(250, 150, 32);
   std::mt19937 rng(seed);
 
   BSPGenerator bsp;

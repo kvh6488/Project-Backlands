@@ -1,5 +1,10 @@
 #include "core/application.hpp"
-#include "dev/debug_log.hpp"
+#include "core/debug_log.hpp"
+
+// Everything under dev/, and every command line flag with it, is absent from
+// a build configured with BACKLANDS_DEV_TOOLS=OFF.
+#ifdef BACKLANDS_DEV_TOOLS
+#include "dev/debug_overlay.hpp"
 #include "dev/debug_seeds.hpp"
 #include "dev/dev_mode.hpp"
 #include "dev/headless_harness.hpp"
@@ -18,7 +23,7 @@ int main(int argc, char **argv) {
   cfg.seed = debugseeds::resolveFromArgs(argc, argv, &cfg.seedNote);
   // Without --dev the debug overlay is unreachable, so the game plays exactly
   // as a player would meet it. See dev/dev_mode.hpp.
-  cfg.devMode = devmode::enabledFromArgs(argc, argv);
+  const bool devMode = devmode::enabledFromArgs(argc, argv);
   if (devmode::overworldFromArgs(argc, argv)) {
     cfg.startWorld = StartWorld::OVERWORLD;
   }
@@ -30,6 +35,10 @@ int main(int argc, char **argv) {
     return 2;
   }
   if (!hl.enabled) {
+    DebugOverlay panel; // outlives the Application, which only borrows it
+    if (devMode) {
+      cfg.devPanel = &panel;
+    }
     Application app(cfg);
     app.run();
     return 0;
@@ -83,3 +92,12 @@ int main(int argc, char **argv) {
   harness.finish(ticksRun);
   return 0;
 }
+#else
+
+int main() {
+  debuglog::enableAnsiColors();
+  Application app(AppConfig{}); // seed 0: a new world from the clock
+  app.run();
+  return 0;
+}
+#endif

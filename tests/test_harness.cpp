@@ -4,7 +4,7 @@
 #include "dev/json_writer.hpp"
 #include "dev/scenario.hpp"
 #include "dev/scripted_input.hpp"
-#include "dev/debug_overlay.hpp"
+#include "core/dev_panel.hpp"
 #include "items/crafting_system.hpp"
 #include "items/item_database.hpp"
 #include "render/view_bounds.hpp"
@@ -244,10 +244,10 @@ TEST(TelemetryTest, SnapshotAgreesWithTheWorld) {
   ItemDatabase::init();
   CraftingSystem::init();
   UIManager ui(1280, 720);
-  DebugOverlay overlay(false);
+  DevPanel panel;
   ::Run run(1788480606u); // qualified: gtest's Test::Run() shadows it
-  MazeState state(run, ui, overlay);
-  state.generateWorld();
+  MazeState state(run, ui, panel);
+  state.placePlayer();
 
   Telemetry t;
   state.snapshot(t);
@@ -276,9 +276,9 @@ TEST(TelemetryTest, OverworldSnapshotAgreesWithTheIsland) {
   ItemDatabase::init();
   CraftingSystem::init();
   UIManager ui(1280, 720);
-  DebugOverlay overlay(false);
+  DevPanel panel;
   ::Run run(1u); // qualified: gtest's Test::Run() shadows it
-  OverworldState state(run, ui, overlay);
+  OverworldState state(run, ui, panel);
   state.placePlayer();
 
   Telemetry t;

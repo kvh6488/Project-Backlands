@@ -1,16 +1,16 @@
 #include "states/overworld_state.hpp"
 #include "core/grid.hpp"
-#include "dev/debug_log.hpp"
+#include "core/debug_log.hpp"
 #include "render/theme.hpp"
 #include "render/view_bounds.hpp"
 #include <cmath>
 
 OverworldState::OverworldState(Run &run, UIManager &uiManager,
-                               DebugOverlay &debugOverlay, CaptureSink *capture,
+                               DevPanel &devPanel, CaptureSink *capture,
                                float blitScale,
                                const SpawnOverride *spawnOverride)
-    : m_run(run), m_uiManager(uiManager), m_debugOverlay(debugOverlay),
-      m_capture(capture), m_world(run.seed), m_player(run.player),
+    : m_run(run), m_uiManager(uiManager), m_devPanel(devPanel),
+      m_capture(capture), m_world(run.overworld()), m_player(run.player),
       m_hasSpawnOverride(spawnOverride != nullptr),
       m_spawnOverride(spawnOverride ? *spawnOverride : SpawnOverride{0, 0}) {
   m_renderSettings.blitScale = blitScale;
@@ -27,13 +27,12 @@ void OverworldState::placePlayer() {
   // Place, never rebuild: the player belongs to the Run, bag and all.
   m_player.teleport({tx * cell + cell / 2.0f, ty * cell + cell / 2.0f},
                     AreaState::ROOM);
-  m_debugOverlay.setSeed(m_run.seed);
-  m_debugOverlay.markIslandMapDirty();
+  m_devPanel.setSeed(m_run.seed);
+  m_devPanel.markIslandMapDirty();
 }
 
 void OverworldState::regenerate(unsigned int seed) {
-  m_run.seed = seed;
-  m_world = Overworld(seed);
+  m_run.reseed(seed); // m_world is replaced in place
   m_hasSpawnOverride = false; // a dev start tile means nothing on a new island
   placePlayer();
   debuglog::log("ISLAND", "regenerated: seed %u, spawn (%d, %d)", seed,
@@ -68,23 +67,23 @@ void OverworldState::updateCamera() {
 
 void OverworldState::update(float dt, const InputState &in) {
   // The run's clock; the debug panel can run it faster or jump it.
-  m_run.calendar.advance(m_debugOverlay.timeScale());
-  if (m_debugOverlay.triggerSetYearDay()) {
-    m_debugOverlay.clearSetYearDay();
-    m_run.calendar.setYearDay(m_debugOverlay.requestedYearDay());
+  m_run.advance(m_devPanel.timeScale());
+  if (m_devPanel.triggerSetYearDay()) {
+    m_devPanel.clearSetYearDay();
+    m_run.calendar.setYearDay(m_devPanel.requestedYearDay());
   }
 
   if (in.toggleFullscreen) {
     ToggleFullscreen();
   }
 
-  if (m_debugOverlay.triggerNewIsland()) {
-    m_debugOverlay.clearNewIsland();
+  if (m_devPanel.triggerNewIsland()) {
+    m_devPanel.clearNewIsland();
     // Deterministic successor, so a chain of rerolls is reproducible.
     regenerate(noise::hash((int)m_run.seed, 1, 0x1517a4d3u) | 1u);
   }
-  if (m_debugOverlay.triggerRemoveProp()) {
-    m_debugOverlay.clearRemoveProp();
+  if (m_devPanel.triggerRemoveProp()) {
+    m_devPanel.clearRemoveProp();
     // Nearest prop in a small square around the player, through the same
     // change record a felling tool will use.
     int px = m_world.toGridX(m_player.getPosition().x);
@@ -96,16 +95,16 @@ void OverworldState::update(float dt, const InputState &in) {
           if (std::max(std::abs(dx), std::abs(dy)) == r)
             done = m_world.removeProp(px + dx, py + dy);
       if (done) {
-        m_debugOverlay.markIslandMapDirty();
+        m_devPanel.markIslandMapDirty();
         break;
       }
     }
   }
 
   // Minimap click; a tree or rock tile snaps to the nearest open one.
-  if (m_debugOverlay.triggerTeleport()) {
-    m_debugOverlay.clearTeleport();
-    int tx = m_debugOverlay.teleportX(), ty = m_debugOverlay.teleportY();
+  if (m_devPanel.triggerTeleport()) {
+    m_devPanel.clearTeleport();
+    int tx = m_devPanel.teleportX(), ty = m_devPanel.teleportY();
     if (m_world.nearestOpenCell(tx, ty, 8)) {
       const float cell = (float)grid::CELL;
       m_player.teleport({tx * cell + cell / 2.0f, ty * cell + cell / 2.0f},
@@ -203,7 +202,7 @@ void OverworldState::render(const InputState &in) {
   DrawTexturePro(m_screenTarget.texture, src, dest, {0.0f, 0.0f}, 0.0f, WHITE);
 
   m_uiManager.render(m_player, m_world, m_itemRenderer, false, m_totalTime, in);
-  m_debugOverlay.render(m_player, m_world, m_run.calendar, m_renderSettings,
+  m_devPanel.render(m_player, m_world, m_run.calendar, m_renderSettings,
                         m_uiManager.getUIScale());
 
   if (m_capture) {

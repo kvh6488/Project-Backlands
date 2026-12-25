@@ -1,9 +1,7 @@
 #include "ui/ui_manager.hpp"
 #include "render/theme.hpp"
-#include "imgui.h"
 #include "items/crafting_system.hpp"
 #include "items/item_database.hpp"
-#include "rlImGui.h"
 #include <algorithm>
 #include <cmath>
 
@@ -492,7 +490,6 @@ void UIManager::renderInventory(Player &player, Maze *maze,
 
   ItemType hoveredItemType = ItemType::NONE;
   int hoveredInstanceId = 0;
-  bool hoveredIsCrafting = false;
 
   const auto &playerInv = player.getInventory();
   const std::array<InventorySlot, INVENTORY_SLOTS> *cupboardInv =
@@ -592,7 +589,6 @@ void UIManager::renderInventory(Player &player, Maze *maze,
       if (CheckCollisionPointRec(in.mouse, slotRect)) {
         DrawRectangleLinesEx(slotRect, 3.0f * scale, WHITE);
         hoveredItemType = recipe.result;
-        hoveredIsCrafting = true;
       }
 
       Rectangle destRect = {slotRect.x + padding, slotRect.y + padding,
@@ -655,7 +651,6 @@ void UIManager::renderInventory(Player &player, Maze *maze,
 
         if (CheckCollisionPointRec(in.mouse, ingSlotRect)) {
           hoveredItemType = ing.type;
-          hoveredIsCrafting = true;
         }
 
         ingX += slotSize * 0.8f + 60 * scale;

@@ -8,9 +8,7 @@
 // magenta "[BL]" tag plus a fixed-width category column, so our output forms
 // a vertical stripe down the terminal that the eye locks onto immediately.
 //
-// Header-only on purpose: adding a .cpp would mean editing BOTH executable
-// source lists in CMakeLists.txt (see the build notes), and this is not worth
-// that footgun.
+// Header-only on purpose, and in core/ because every layer logs.
 //
 // NOTE: <windows.h> is deliberately NOT included. It defines Rectangle,
 // CloseWindow, ShowCursor and LoadImage, every one of which collides with a

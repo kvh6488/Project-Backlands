@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Project Backlands is a 2D top-down psychological horror maze game with a custom C++20 engine on Raylib 5.0 + Dear ImGui (via rlImGui). Single-player, no networking, no scripting layer — everything is C++ compiled into one executable.
 
-Design intent lives in `docs/`: [roadmap.md](docs/roadmap.md) is the authoritative phased plan (Phases 0–3 built the maze; Phase 4 built the overworld island; Phase 5 added seasons and the day counter) and [the_wilderness_update.md](docs/the_wilderness_update.md) is the design reference for the two-world game (overworld survival hub + maze). The roadmap says what gets built when; the wilderness doc says why. Read both before adding a gameplay system — most features are already specced there.
+Design intent lives in `docs/`: [roadmap.md](docs/roadmap.md) is the authoritative phased plan (Phases 0–3 built the maze; Phase 4 built the overworld island; Phase 5 added seasons and the day counter; Phase 5.5 moved both worlds into `Run`) and [the_wilderness_update.md](docs/the_wilderness_update.md) is the design reference for the two-world game (overworld survival hub + maze). The roadmap says what gets built when; the wilderness doc says why. Read both before adding a gameplay system — most features are already specced there.
 
 ## Build & Test
 
@@ -39,6 +39,8 @@ cmake --preset mingw-release && cmake --build --preset mingw-release
 ```bash
 cd build-agent && ./Backlands.exe
 ```
+
+**`build-ship/` is what a player would get** (`mingw-ship` preset): optimised, with `BACKLANDS_DEV_TOOLS=OFF`, so no debug panel, ImGui, harness, command line or tests. The `linux-debug` and `linux-sanitize` presets are CI's (see "CI" below).
 
 Run the game — **must run with `build/` as the working directory**, because assets are loaded via relative paths like `assets/magic_trip.fs`:
 
@@ -74,10 +76,15 @@ Artifacts land in `artifacts/<scenario>/<checkpoint>/` (gitignored). `--out <dir
   rm -rf "build/CMakeCache.txt" "build/CMakeFiles"
   ```
   Leave `build/_deps/` in place — its sub-build caches are already MinGW and its downloaded sources (~150 MB of raylib/ImGui/rlImGui/googletest) are reused, so nothing re-downloads.
-- **Game sources are listed once, in the `BACKLANDS_GAME_SOURCES` variable**, and shared by both `add_executable` calls (`Backlands` adds `main.cpp`, `BacklandsTests` adds the `tests/*.cpp`). Adding a new `.cpp` is one edit to that variable. Header-only additions need no edit at all — which is why `debug_log.hpp` and `asset_load.hpp` are headers.
+- **Game sources are listed once, in `BACKLANDS_GAME_SOURCES`**, and compiled once, into the static library `backlands_core`. `backlands_dev` (the debug panel) and `backlands_imgui` sit on top of it; `Backlands` and `BacklandsTests` only add an entry point. `backlands_core` does **not** link ImGui, so including ImGui from `states/`, `ui/` or `core/` is a compile error. Header-only additions need no edit.
+- **Our code builds with `-Wall -Wextra -Werror`** (`backlands_options`; dependencies keep their own flags). `-DBACKLANDS_WERROR=OFF` turns the errors back into warnings.
 - **Assets are copied at configure time** (`file(COPY assets DESTINATION ${CMAKE_CURRENT_BINARY_DIR})`), not at build time. After editing or adding anything in `assets/`, re-run the cmake configure step — a plain `cmake --build` will not refresh `build/assets/`.
-- `target_compile_definitions(... IsTextureValid=IsTextureReady)` exists because rlImGui's `main` branch expects a Raylib API name newer than the pinned 5.0. Do not remove it while raylib stays at 5.0.
-- rlImGui is fetched from `main` and ImGui from the `docking` branch head — neither is pinned, so an upstream change can break the build without any local edit.
+- `target_compile_definitions(backlands_imgui ... IsTextureValid=IsTextureReady)` exists because rlImGui expects a Raylib API name newer than the pinned 5.0. Do not remove it while raylib stays at 5.0.
+- ImGui and rlImGui are pinned to commits in `CMakeLists.txt`. Upgrading one is a deliberate edit there, followed by a look at the debug panel.
+
+### CI
+
+`.github/workflows/ci.yml` runs on every push to `main` and every pull request, on Linux: the unit tests and all scenarios in a plain build and again under AddressSanitizer + UBSan (MinGW ships neither runtime), plus a compile of the shipping configuration. `tools/run_scenarios.sh <build dir>` runs every scenario twice and fails if the two differ, which is how an unseeded roll gets caught.
 
 ## Architecture
 
@@ -86,14 +93,14 @@ Artifacts land in `artifacts/<scenario>/<checkpoint>/` (gitignored). `--out <dir
 ```
 src/
   core/       Application, main, and the things everything may depend on
-              (asset_load, render_settings, grid). Nothing here may include a
-              gameplay header.
-  dev/        Developer tooling - the ImGui panel, seed table, console logger.
-              Dropped wholesale from a release build.
+              (asset_load, render_settings, grid, rng, debug_log, dev_panel).
+              Only Application and main may include a gameplay header.
+  dev/        Developer tooling - the ImGui panel, seed table, headless harness.
+              Only main.cpp includes it; BACKLANDS_DEV_TOOLS=OFF drops it.
   ui/         UIManager - the shipping HUD, inventory and map overlays.
   render/     All presentation: the renderers, the DrawQueue and the shared
               view_bounds cull. Renderers own their textures; no game state.
-  world/      World (the shared base), Maze, ItemSpawner, the overworld
+  world/      World (the shared base), Maze, Underworld, ItemSpawner, the overworld
               (noise, terrain_field, island, overworld) and world/generators/.
   entities/   Player today; mobs land here.
   items/      ItemType, ItemDatabase, CraftingSystem - data, no drawing.
@@ -109,13 +116,17 @@ share `view_bounds.hpp` and change together when the draw pipeline changes.
 
 ### Ownership chain
 
-`main.cpp` → `Application` (owns the Raylib window, the `Run`, the `UIManager`, and a `unique_ptr<GameState>`; its `run()` is the frame loop) → one of two concrete states: `MazeState` (owns the `Maze`, `Camera2D`, its renderers, the `ItemSpawner` and the shared `std::mt19937`) or `OverworldState` (owns the `Overworld` and its renderers). `--world overworld` picks the second; there is no in-game transition until Phase 6.
+`main.cpp` → `Application` (owns the Raylib window, the `Run`, the `UIManager`, and a `unique_ptr<GameState>`; its `run()` is the frame loop) → one of two concrete states: `MazeState` or `OverworldState`. A state owns only presentation (its camera, renderers and render texture) and borrows the rest. `--world overworld` picks the second; there is no in-game transition until Phase 6.
 
-**`Run` (`src/states/run.hpp`) owns what outlives either world: the seed, the `Player` (bag included) and the `Calendar`.** States borrow it and hold `Player &m_player`. A state places the player with `Player::teleport` — never `m_player = Player(...)`, which would wipe the bag on every world change. Each state's `update` advances `m_run.calendar` one tick, so the day counter runs at one rate in both worlds. Inside a gtest body write `::Run`: gtest's `Test::Run()` shadows the name.
+**`Run` (`src/states/run.hpp`) owns everything that outlives a state: the seed, the `Player` (bag included), the `Calendar`, the gameplay random streams and both worlds.** `run.underworld()` and `run.overworld()` build their world on first use and return the same one ever after, so switching state destroys a view, never a world. States hold references (`Player &m_player`, `Maze &m_maze`, `Overworld &m_world`). A state places the player with `Player::teleport` — never `m_player = Player(...)`, which would wipe the bag on every world change. Each state's `update` calls `m_run.advance()` once, so the day counter runs at one rate in both worlds; anything that must carry on whichever world the player is in belongs in `Run::advance`. Inside a gtest body write `::Run`: gtest's `Test::Run()` shadows the name.
+
+**`Underworld` (`src/world/underworld.hpp`) is the maze plus what happens to it**: the generation pipeline and `shiftZones()`. It knows nothing of the player, the UI or drawing, so the maze can shift while the player is on the surface. `MazeState::shiftZones` wraps it and marks the cached maps dirty.
+
+**Randomness: one stream per system (`src/core/rng.hpp`).** `m_run.streams.magicBook`, `.passOut` and `.radiationFlicker` are the long-lived ones; each maze shift makes its own from (seed, shift number). A new system appends an id to `rng::Stream` (never renumber) and gets its own stream. Never call raylib's `GetRandomValue`: it is one global stream seeded from the clock.
 
 **`Calendar` (`src/world/calendar.hpp`) is one integer, ticks since the run began.** Everything else is derived from it: `day()` (the score), `timeOfDay()`, `yearDay()` (continuous, 0–80, offset to start mid-spring, plus `driftTicks`) and `season()`. A day is 15 real minutes (54 000 ticks), a season 20 days. Never store a second clock beside it.
 
-`main.cpp` decides everything that must be known before the window exists and hands it over as one `AppConfig` (seed, dev mode, headless, window size, blit scale, and two non-owning pointers: an `InputSource` and a `CaptureSink`, both null in the shipping game). `Application` borrows those; `main` keeps them alive longer than the `Application`.
+`main.cpp` decides everything that must be known before the window exists and hands it over as one `AppConfig` (seed, headless, window size, blit scale, and three non-owning pointers: an `InputSource`, a `CaptureSink` and a `DevPanel`, all null in the shipping game). `Application` borrows those; `main` keeps them alive longer than the `Application`.
 
 `GameState` (`src/states/game_state.hpp`) is the extension point for future states (main menu, death screen). `Application` has no game logic — everything gameplay-side belongs in a state.
 
@@ -137,7 +148,7 @@ Cell types are `CELL_WALL` / `CELL_CORRIDOR` / `CELL_ROOM`, and the corridor/roo
 
 ### Generation pipeline
 
-Run in this order in `MazeState::onEnter()`, all sharing one seeded `std::mt19937` so a seed fully determines the world:
+Run in this order in `Underworld::generate()`, all sharing one `std::mt19937` seeded with the run's seed, so a seed fully determines the world (and the named seeds in `dev/debug_seeds.hpp` stay valid):
 
 1. `BSPGenerator` — recursive space partition, carves rooms, merges adjacent ones, returns a middle-room index used as both the Prim's start and the player spawn.
 2. `PrimsGenerator` — grows the corridor web through the space between rooms.
@@ -146,7 +157,7 @@ Run in this order in `MazeState::onEnter()`, all sharing one seeded `std::mt1993
 5. `PrimsGenerator::pruneSmallAlcoves`.
 6. `ItemSpawner::spawnInitialItems`.
 
-Each generator exposes both `generate()` (whole maze) and `generateZone(startX, startY, w, h)` (a rectangle). The zone variants exist for the "Tic-Tac-Toe" shifting-zone regeneration in `MazeState::regenerateTicTacToeZones()`, which clears eight strips of the maze, re-runs the pipeline inside them, and asks the `ItemSpawner` to replenish exactly what `Maze::clearItemsInZone` reported destroyed. **Those zone rectangles are hardcoded to the 250×150 maze size** set in the `MazeState` constructor; changing maze dimensions requires updating them.
+Each generator exposes both `generate()` (whole maze) and `generateZone(startX, startY, w, h)` (a rectangle). The zone variants exist for the "Tic-Tac-Toe" shifting-zone regeneration in `Underworld::shiftZones()`, which clears eight strips of the maze, re-runs the pipeline inside them, and asks the `ItemSpawner` to replenish exactly what `Maze::clearItemsInZone` reported destroyed. The strips are derived from the maze's dimensions by `Underworld::buildTicTacToeZones`.
 
 Doorway punching is shared in `GeneratorUtils::punchDoorways` and enforces one door per room (`Maze::isValidDoorPlacement`).
 
@@ -192,9 +203,9 @@ Both need `ItemDatabase::init()` and `CraftingSystem::init()` before use; these 
 
 Its one write path into the game is `handleInventoryInput(Player&, World&)` (plus `handleSlotNavigation(in)` for the keyboard), called from `MazeState::handleInput` — the input phase, before any drawing. `UIManager::render` and `renderInventory` are read-only with respect to the `Player` and the `Maze`; they only write hover bookkeeping for the tooltip. Both passes take their geometry from `InventoryLayout::compute`, so a click is hit-tested against exactly the rectangle that gets drawn. Keep that direction: new UI widgets resolve their clicks in `handleInventoryInput` and add their rectangle to `InventoryLayout`, never mid-draw.
 
-`DebugOverlay` (`src/dev/debug_overlay.hpp`) is the development panel, split out of `UIManager` and owned by `Application` so it survives future state switches. It is a *view*: presentation values the game needs regardless (torch on/off, camera zoom, the three light-cone numbers, show-zones) live in `RenderSettings`, which `MazeState` owns and the overlay edits by reference; only debug-only state (the god-view minimap texture, magic-book and trip forcing, status strings) belongs to the overlay. It uses the same mailbox convention — `MazeState` reads and clears `triggerTicTacToeRegen`, `triggerMagicBookSpawn`, `triggerForceTrip`, `triggerEndTrip`. Debug buttons must call the same public entry points the real systems will use, so they keep exercising the shipping path.
+`DebugOverlay` (`src/dev/debug_overlay.hpp`) is the development panel, split out of `UIManager`. The game sees only its base class `DevPanel` (`src/core/dev_panel.hpp`), which holds the request flags and, used by itself, is a panel that does nothing - the shipping game's (null object pattern). `main` attaches a `DebugOverlay` for `--dev`; it owns ImGui from `onWindowReady` to `onWindowClosing`, so without `--dev` ImGui is never initialised. It is a *view*: presentation values the game needs regardless (torch on/off, camera zoom, the three light-cone numbers, show-zones) live in `RenderSettings`, which `MazeState` owns and the overlay edits by reference; only debug-only state (the god-view minimap texture, magic-book and trip forcing, status strings) belongs to the overlay. It uses the same mailbox convention — `MazeState` reads and clears `triggerTicTacToeRegen`, `triggerMagicBookSpawn`, `triggerForceTrip`, `triggerEndTrip`. Debug buttons must call the same public entry points the real systems will use, so they keep exercising the shipping path.
 
-Gating is runtime only: `Backlands.exe --dev` arms the panel (`src/dev/dev_mode.hpp`) and `F1` shows/hides it. The code still ships inside the binary — a release build should drop `BACKLANDS_DEV_SOURCES` from the executable and guard the `dev/` includes, which is why the dev tooling is its own directory and its own CMake list.
+`Backlands.exe --dev` arms the panel (`src/dev/dev_mode.hpp`) and `F1` shows/hides it. The `mingw-ship` preset leaves it out of the binary.
 
 ### Headless harness
 
@@ -205,7 +216,7 @@ Gating is runtime only: `Backlands.exe --dev` arms the panel (`src/dev/dev_mode.
 
 The `dev/` side: `scenario.hpp` (grammar + parser, documented in its banner), `scripted_input.hpp` (compiles the command list into one `InputState` per tick up front, mirroring `pollHardwareInput`'s held/pressed semantics exactly), `headless_mode.hpp` (CLI), `json_writer.hpp` (emit only — the project deliberately has no JSON parser), and `headless_harness.hpp` (the `CaptureSink` that writes `scene.png`, `frame.png`, `telemetry.json` per checkpoint and `run.json` per run). A `checkpoint` is an idle tick: it records the world after every command before it has settled for one tick, with nothing from the next command leaked in.
 
-Headless still needs a GL context (render texture, trip shader), so the window is created with `FLAG_WINDOW_HIDDEN` rather than not at all; `SetTargetFPS` and `rlImGuiSetup` are skipped. Two things the harness depends on that are easy to break: **`SetRandomSeed(seed)` in the `Application` constructor** (raylib seeds `GetRandomValue` from the clock otherwise, and the radiation flicker uses it), and **`rlDrawRenderBatchActive()` before `LoadImageFromScreen`** (rlgl only flushes its batch at `EndDrawing`, so without it the UI drawn last is missing from `frame.png`). The contract is that one scenario run twice produces byte-identical artifacts; `diff -r` two `--out` directories to check.
+Headless still needs a GL context (render texture, trip shader), so the window is created with `FLAG_WINDOW_HIDDEN` rather than not at all; `SetTargetFPS` is skipped and no `DevPanel` is attached. Two things the harness depends on that are easy to break: **every roll coming from a seeded stream** (`core/rng.hpp`, never `GetRandomValue`), and **`rlDrawRenderBatchActive()` before `LoadImageFromScreen`** (rlgl only flushes its batch at `EndDrawing`, so without it the UI drawn last is missing from `frame.png`). The contract is that one scenario run twice produces byte-identical artifacts; `diff -r` two `--out` directories to check.
 
 Scenarios live in `scenarios/` at the repo root — they are not assets and do not go through the configure-time copy. Named seed fixtures for them are in `dev/debug_seeds.hpp` (`mushroom_room` = seed 3 has a mushroom in pickup range at spawn; `furniture_room` = seed 1 and `barrel_room` = seed 38 put tables, cupboards and a toxic barrel in view for presentation checks — `scenarios/furniture.txt` and `barrel.txt` are single-checkpoint scenarios that exist for their `scene.png`). `ysort.txt` walks the player in front of and behind furniture. `overworld_walk.txt`, `overworld_wrap.txt`, `overworld_coast.txt` and `overworld_coastal.txt` use the `world overworld` header line; the last three also use `spawn X Y` (a dev-only start tile) to begin three tiles short of the seam / on a plain sand spit / in coastal scrub behind a dune beach. `overworld_seasons.txt` has no `day` line on purpose: run it with `--day N` to see the spawn's snow edge and the woods east of it in any season. `overworld_snowline.txt` starts on seed 1's mountain snow edge on Day 0; `overworld_ice.txt` on a lake half frozen on Day 52.
 
@@ -234,7 +245,7 @@ Command line: `--seed <name|number>` pins the world (`src/dev/debug_seeds.hpp`),
 
 ## Tests
 
-Six files, split by subject:
+Seven files, split by subject:
 
 - `tests/test_maze.cpp` — maze indexing, toroidal wrapping, generator invariants (rooms carved, connectivity, no diagonal leaks), the derived Tic-Tac-Toe zone layout, `isCellRenderable`, and the `grid.hpp` geometry.
 - `tests/test_inventory.cpp` — pickup/drop/stack/swap rules and crafting, including the full-bag edge cases.
@@ -242,6 +253,7 @@ Six files, split by subject:
 - `tests/test_harness.cpp` — the scenario grammar, the tick timeline it compiles to (held vs pressed, checkpoints as idle ticks, mouse persistence), the JSON emitter's exact output, the `--headless` CLI, and both states' `snapshot` against a generated world.
 - `tests/test_overworld.cpp` — noise, Poisson spacing, island determinism, spawn rules, river termination, lone lakes, the open-ocean seam, coastal scrub's share of the coast and its reach, palms only on dune beaches, cross-border prop spacing and build-order independence, the change record surviving eviction, prefetch order and budget, wrap continuity, the player colliding with a tree, step effects (which ground takes which mark, mark lifetimes, the ring keeping the newest, no print when stood still, a footfall per walk frame), and the renderer's pure parts (corner masks, every prop kind having a sprite in every land biome and look, autumn colour only ever a look, atlas frames not overlapping). The suites share one generated island (`sharedWorld()`) because generation costs ~0.2 s in Debug.
 - `tests/test_seasons.cpp` — the calendar (start date, day length, Day 20 in mid-summer, wrap, drift), the climate (0 °C on the snow line, the seasonal snow targets, PCHIP monotone between knots, midwinter covering the island's heart and sparing wetland, plausible °C, the daily swing, which water freezes and when), the deciduous leaf year in order, every evergreen having a same-sized snow frame, and spring bloom. Its own shared island, `seasonWorld()`.
+- `tests/test_run.cpp` — the `Run`: maze and surface changes surviving a state switch, a shift with no `MazeState` alive, a shift ignoring other systems' rolls, reseeding, and the random streams.
 
 The test target links the whole game including Raylib and ImGui, so tests can construct real game objects, but must not open a window. Anything needing `ItemDatabase` or `CraftingSystem` must call their `init()` itself — only the `Application` constructor does that in the shipping path.
 

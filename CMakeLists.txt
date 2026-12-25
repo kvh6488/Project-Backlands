@@ -14,6 +14,13 @@ endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# ------------------------------------------------------------------------------
+# Options
+# ------------------------------------------------------------------------------
+option(BACKLANDS_DEV_TOOLS "Build dev/: the debug panel, the headless harness, the tests" ON)
+option(BACKLANDS_WERROR "Treat warnings in our own code as errors" ON)
+option(BACKLANDS_SANITIZE "AddressSanitizer + UBSan (Linux only: MinGW has neither)" OFF)
+
 include(FetchContent)
 
 # 1. Fetch Raylib
@@ -24,40 +31,64 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(raylib)
 
-# 2. Fetch ImGui (ImGui does not have a CMakeLists.txt, so we populate it manually)
-FetchContent_Declare(
-    imgui
-    URL https://github.com/ocornut/imgui/archive/refs/heads/docking.zip
-)
-FetchContent_GetProperties(imgui)
-if(NOT imgui_POPULATED)
-    FetchContent_Populate(imgui)
-endif()
+# ImGui is only the debug panel's, so a shipping build does not fetch it.
+if(BACKLANDS_DEV_TOOLS)
+    # 2. Fetch ImGui (ImGui does not have a CMakeLists.txt, so we populate it manually)
+    # Pinned to a commit of the docking branch (1.93.0 WIP). A branch name here
+    # would mean two configures a week apart build two different libraries.
+    FetchContent_Declare(
+        imgui
+        URL https://github.com/ocornut/imgui/archive/0f4b927e819823006a878bcb7fe93be129fd8d3f.zip
+    )
+    FetchContent_GetProperties(imgui)
+    if(NOT imgui_POPULATED)
+        FetchContent_Populate(imgui)
+    endif()
 
-# 3. Fetch rlImGui (Bridge between Raylib and ImGui)
-FetchContent_Declare(
-    rlimhui
-    GIT_REPOSITORY https://github.com/raylib-extras/rlImGui.git
-    GIT_TAG main
-)
-FetchContent_GetProperties(rlimhui)
-if(NOT rlimhui_POPULATED)
-    FetchContent_Populate(rlimhui)
+    # 3. Fetch rlImGui (Bridge between Raylib and ImGui)
+    FetchContent_Declare(
+        rlimhui
+        GIT_REPOSITORY https://github.com/raylib-extras/rlImGui.git
+        GIT_TAG 1550009359ad975927f7f0e4a3f47e3f27123ea9 # main, 2026-08-24
+    )
+    FetchContent_GetProperties(rlimhui)
+    if(NOT rlimhui_POPULATED)
+        FetchContent_Populate(rlimhui)
+    endif()
 endif()
 
 # Copy assets to the build directory so the executable can find them
 file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/assets DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
 
 # ------------------------------------------------------------------------------
-# Shared source lists
+# Compiler flags
 # ------------------------------------------------------------------------------
-# Both executables compile the same game code; only their entry points differ
-# (main.cpp for the game, gtest_main for the tests). Listing the sources once
-# means adding a new .cpp is a single edit - the old duplicated lists silently
-# broke the test link whenever only one of them was updated.
+# How OUR code is compiled. Linked PRIVATE by each of our targets, so raylib,
+# ImGui and googletest are built with their own flags.
+add_library(backlands_options INTERFACE)
+target_compile_options(backlands_options INTERFACE -Wall -Wextra)
+if(BACKLANDS_WERROR)
+    target_compile_options(backlands_options INTERFACE -Werror)
+endif()
+if(BACKLANDS_SANITIZE)
+    target_compile_options(backlands_options INTERFACE
+        -fsanitize=address,undefined -fno-sanitize-recover=undefined
+        -fno-omit-frame-pointer)
+    target_link_options(backlands_options INTERFACE -fsanitize=address,undefined)
+endif()
+
+# ------------------------------------------------------------------------------
+# The game, as a library
+# ------------------------------------------------------------------------------
+# Both executables are the same game with a different entry point (main.cpp, or
+# gtest_main for the tests), so the game is compiled once and linked twice.
+#
+# It does not link ImGui, and that is the point: a header from dev/ creeping
+# into states/ or core/ fails to compile here instead of quietly shipping.
 set(BACKLANDS_GAME_SOURCES
     src/core/application.cpp
     src/world/maze.cpp
+    src/world/underworld.cpp
     src/world/item_spawner.cpp
     src/world/generators/bsp_generator.cpp
     src/world/generators/loop_generator.cpp
@@ -82,16 +113,23 @@ set(BACKLANDS_GAME_SOURCES
     src/ui/ui_manager.cpp
 )
 
-# Developer tooling: the ImGui panel, the seed table and the console logger.
-# Kept as its own list because a release build drops it wholesale - the panel
-# is currently gated only at runtime by --dev, so the code still ships.
-set(BACKLANDS_DEV_SOURCES
-    src/dev/debug_overlay.cpp
-)
+add_library(backlands_core STATIC ${BACKLANDS_GAME_SOURCES})
+target_include_directories(backlands_core PUBLIC src)
+target_link_libraries(backlands_core PUBLIC raylib PRIVATE backlands_options)
 
-# ImGui and rlImGui are compiled straight into each target - neither ships a
-# CMake target of its own.
-set(BACKLANDS_VENDOR_SOURCES
+add_executable(Backlands src/core/main.cpp)
+target_link_libraries(Backlands PRIVATE backlands_core backlands_options)
+
+# A shipping build stops here: no panel, no harness, no command line, no tests.
+if(NOT BACKLANDS_DEV_TOOLS)
+    return()
+endif()
+
+# ------------------------------------------------------------------------------
+# Developer tooling
+# ------------------------------------------------------------------------------
+# ImGui and rlImGui ship no CMake target of their own.
+add_library(backlands_imgui STATIC
     ${imgui_SOURCE_DIR}/imgui.cpp
     ${imgui_SOURCE_DIR}/imgui_demo.cpp
     ${imgui_SOURCE_DIR}/imgui_draw.cpp
@@ -99,33 +137,26 @@ set(BACKLANDS_VENDOR_SOURCES
     ${imgui_SOURCE_DIR}/imgui_widgets.cpp
     ${rlimhui_SOURCE_DIR}/rlImGui.cpp
 )
-
-set(BACKLANDS_INCLUDE_DIRS
-    src
+# SYSTEM: our warning flags must not reach into their headers.
+target_include_directories(backlands_imgui SYSTEM PUBLIC
     ${imgui_SOURCE_DIR}
     ${rlimhui_SOURCE_DIR}
 )
+target_link_libraries(backlands_imgui PUBLIC raylib)
+# Raylib renamed IsTextureReady to IsTextureValid after 5.0, and rlImGui calls
+# it by the new name. Do not remove this while raylib stays at 5.0.
+target_compile_definitions(backlands_imgui PRIVATE IsTextureValid=IsTextureReady)
 
-# 4. Define our executable
-add_executable(Backlands
-    src/core/main.cpp
-    ${BACKLANDS_GAME_SOURCES}
-    ${BACKLANDS_DEV_SOURCES}
-    ${BACKLANDS_VENDOR_SOURCES}
-)
+add_library(backlands_dev STATIC src/dev/debug_overlay.cpp)
+target_link_libraries(backlands_dev
+    PUBLIC backlands_core backlands_imgui
+    PRIVATE backlands_options)
 
-# Tell the compiler where to find the header files (.h files)
-target_include_directories(Backlands PRIVATE ${BACKLANDS_INCLUDE_DIRS})
-
-# Link Raylib to our executable
-target_link_libraries(Backlands PRIVATE raylib)
-
-# Raylib recently renamed IsTextureReady to IsTextureValid. rlImGui expects the new name.
-# This define maps it back to the old name so it compiles with Raylib 5.0.
-target_compile_definitions(Backlands PRIVATE IsTextureValid=IsTextureReady)
+target_link_libraries(Backlands PRIVATE backlands_dev)
+target_compile_definitions(Backlands PRIVATE BACKLANDS_DEV_TOOLS)
 
 # ==============================================================================
-# 5. TESTING SUITE (Google Test)
+# Tests (Google Test)
 # ==============================================================================
 FetchContent_Declare(
   googletest
@@ -138,8 +169,7 @@ FetchContent_MakeAvailable(googletest)
 # Enable testing globally so VS Code's "Testing" sidebar works
 enable_testing()
 
-# Create a brand new, completely separate executable just for running tests.
-# Notice we do NOT include main.cpp here, because gtest_main provides its own main()!
+# No main.cpp here: gtest_main provides its own main().
 add_executable(BacklandsTests
     tests/test_maze.cpp
     tests/test_magic_book.cpp
@@ -147,23 +177,14 @@ add_executable(BacklandsTests
     tests/test_harness.cpp
     tests/test_overworld.cpp
     tests/test_seasons.cpp
-    ${BACKLANDS_GAME_SOURCES}
-    ${BACKLANDS_DEV_SOURCES}
-    ${BACKLANDS_VENDOR_SOURCES}
+    tests/test_run.cpp
 )
-
-# Tell the test executable where to find our source header files
-target_include_directories(BacklandsTests PRIVATE ${BACKLANDS_INCLUDE_DIRS})
-
-# Link Google Test and Raylib to the test executable
 target_link_libraries(BacklandsTests PRIVATE
     gtest_main
-    raylib
+    backlands_dev
+    backlands_options
 )
-
-# Raylib recently renamed IsTextureReady to IsTextureValid. rlImGui expects the new name.
-target_compile_definitions(BacklandsTests PRIVATE IsTextureValid=IsTextureReady)
 
 # Register the executable with CTest so VS Code can magically discover it
 include(GoogleTest)
-gtest_discover_tests(BacklandsTests)
+gtest_discover_tests(BacklandsTests WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})

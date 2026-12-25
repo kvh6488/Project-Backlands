@@ -13,11 +13,10 @@
 // log cannot know, and give one place to change the policy later (fall back to
 // a magenta placeholder, or abort in a release build).
 //
-// Header-only on purpose: a .cpp would have to be added to BOTH executable
-// source lists in CMakeLists.txt. See debug_log.hpp for the same reasoning.
+// Header-only on purpose: three short wrappers do not need a .cpp.
 // ============================================================================
 
-#include "dev/debug_log.hpp"
+#include "core/debug_log.hpp"
 #include <raylib.h>
 
 namespace assets {

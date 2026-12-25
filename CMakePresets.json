@@ -30,16 +30,46 @@
       "description": "Optimised, in build-release/. Play-test and judge performance here: Debug runs the overworld ~2.5x slower.",
       "binaryDir": "${sourceDir}/build-release",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "mingw-ship",
+      "inherits": "mingw-release",
+      "displayName": "MinGW Ship",
+      "description": "What a player gets, in build-ship/: optimised, with no debug panel, ImGui, harness or command line.",
+      "binaryDir": "${sourceDir}/build-ship",
+      "cacheVariables": { "BACKLANDS_DEV_TOOLS": "OFF" }
+    },
+    {
+      "name": "linux-debug",
+      "displayName": "Linux Debug",
+      "description": "CI's plain build.",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build-linux",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "linux-sanitize",
+      "inherits": "linux-debug",
+      "displayName": "Linux ASan + UBSan",
+      "description": "Memory errors and undefined behaviour abort the run. Linux because MinGW ships no sanitizer runtime.",
+      "binaryDir": "${sourceDir}/build-sanitize",
+      "cacheVariables": { "BACKLANDS_SANITIZE": "ON" }
     }
   ],
   "buildPresets": [
     { "name": "mingw-debug", "configurePreset": "mingw-debug", "jobs": 0 },
     { "name": "mingw-agent", "configurePreset": "mingw-agent", "jobs": 0 },
-    { "name": "mingw-release", "configurePreset": "mingw-release", "jobs": 0 }
+    { "name": "mingw-release", "configurePreset": "mingw-release", "jobs": 0 },
+    { "name": "mingw-ship", "configurePreset": "mingw-ship", "jobs": 0 },
+    { "name": "linux-debug", "configurePreset": "linux-debug", "jobs": 0 },
+    { "name": "linux-sanitize", "configurePreset": "linux-sanitize", "jobs": 0 }
   ],
   "testPresets": [
     { "name": "mingw-debug", "configurePreset": "mingw-debug", "output": { "outputOnFailure": true } },
     { "name": "mingw-agent", "configurePreset": "mingw-agent", "output": { "outputOnFailure": true } },
-    { "name": "mingw-release", "configurePreset": "mingw-release", "output": { "outputOnFailure": true } }
+    { "name": "mingw-release", "configurePreset": "mingw-release", "output": { "outputOnFailure": true } },
+    { "name": "linux-debug", "configurePreset": "linux-debug", "output": { "outputOnFailure": true } },
+    { "name": "linux-sanitize", "configurePreset": "linux-sanitize", "output": { "outputOnFailure": true } }
   ]
 }

@@ -2,7 +2,7 @@
 
 #include "core/render_settings.hpp"
 #include "core/viewport.hpp"
-#include "dev/debug_overlay.hpp"
+#include "core/dev_panel.hpp"
 #include "render/draw_queue.hpp"
 #include "render/item_renderer.hpp"
 #include "render/overworld_renderer.hpp"
@@ -21,20 +21,20 @@
 // the seasons on the Run's calendar. No survival systems yet - no weather or
 // meters - and no way down into the maze (Phase 6).
 //
-// Borrows the Run's seed and player, exactly like MazeState, so the two
-// states are interchangeable behind GameState. The bag and the hotbar work
+// Borrows the island and the player from the Run, exactly like MazeState, so
+// the two states are interchangeable behind GameState. The bag and the hotbar work
 // here; maze furniture (cupboards, doors, the magic book) simply is not.
 //
 // Frame pipeline (a cut-down MazeState::render - no light mask, no trip
 // shader, no radiation):
 //   1. Scene into m_screenTarget: terrain, snow prints, then the Y-sorted
 //      queue (player, wetland squishes, dropped items, props).
-//   2. Blit to the window at blitScale, then UIManager, then DebugOverlay.
+//   2. Blit to the window at blitScale, then UIManager, then the DevPanel.
 // ============================================================================
 class OverworldState : public GameState {
 public:
   // spawnOverride: see game_state.hpp. The wrap scenario starts at the seam.
-  OverworldState(Run &run, UIManager &uiManager, DebugOverlay &debugOverlay,
+  OverworldState(Run &run, UIManager &uiManager, DevPanel &devPanel,
                  CaptureSink *capture = nullptr,
                  float blitScale = RenderSettings{}.blitScale,
                  const SpawnOverride *spawnOverride = nullptr);
@@ -68,11 +68,11 @@ private:
 
   Run &m_run;
   UIManager &m_uiManager;
-  DebugOverlay &m_debugOverlay;
+  DevPanel &m_devPanel;
   CaptureSink *m_capture;
   RenderSettings m_renderSettings;
 
-  Overworld m_world;
+  Overworld &m_world; // m_run.overworld()
   Player &m_player; // m_run.player
   bool m_hasSpawnOverride;
   SpawnOverride m_spawnOverride;

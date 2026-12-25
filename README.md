@@ -36,7 +36,7 @@ The design goal was to make each system a real implementation of a computer scie
 | Architecture | State machine (`GameState` → `MazeState` / `OverworldState`), a `World` base shared by both worlds, layered source layout |
 | Debug tooling | Dear ImGui overlay for camera zoom, flashlight radius and world inspection |
 | Headless harness | `--headless <scenario>` drives the game from a script and writes screenshots and telemetry, byte-identical across runs |
-| Tests | 109 GoogleTest cases covering generation invariants, inventory/crafting, magic book spawning, the headless harness and the overworld |
+| Tests | 141 GoogleTest cases covering generation invariants, inventory/crafting, magic book spawning, the headless harness, the overworld, the seasons and world persistence; CI also runs them and every headless scenario under AddressSanitizer and UBSan |
 
 **Not yet implemented**
 

@@ -256,12 +256,15 @@ TEST(SeasonalLookTest, ADeciduousYearRunsInOrder) {
       if (l == Look::BARE) next = stage == 0 ? 0 : 4;
       ASSERT_GE(next, stage) << "tree " << t << " day " << d;
       ASSERT_NE(l, Look::SNOWED);
-      if (d >= 20.0 && d < 40.0)
+      if (d >= 20.0 && d < 40.0) {
         ASSERT_EQ(l, Look::IN_LEAF) << "summer is green, day " << d;
-      if (d >= 6.0 && d < 20.0)
+      }
+      if (d >= 6.0 && d < 20.0) {
         ASSERT_EQ(l, Look::IN_LEAF) << "leafed out by spring day 6";
-      if (d >= 62.0)
+      }
+      if (d >= 62.0) {
         ASSERT_EQ(l, Look::BARE) << "bare all winter";
+      }
       coloured |= l == Look::AUTUMN;
       stage = next;
     }
@@ -306,10 +309,12 @@ TEST(SeasonalLookTest, AnOakStaysAnOak) {
     const Id leaf = OverworldRenderer::spriteFor(PropType::TREE, Biome::FOREST, 2, (uint8_t)v);
     const Id bare = OverworldRenderer::spriteFor(PropType::TREE, Biome::FOREST, 2, (uint8_t)v,
                                                  Look::BARE);
-    if (leaf == OAK_SUMMER_A)
+    if (leaf == OAK_SUMMER_A) {
       EXPECT_EQ(bare, OAK_BARE_A);
-    if (leaf == BIRCH_SUMMER_B)
+    }
+    if (leaf == BIRCH_SUMMER_B) {
       EXPECT_EQ(bare, BIRCH_BARE_B);
+    }
   }
 }
 
@@ -334,8 +339,9 @@ TEST(SeasonalLookTest, SpringBloomsAndWinterHasNoFlowers) {
   for (uint32_t h = 0; h < 5000; ++h) {
     const uint32_t hash = noise::hash(h, 4, 5);
     const Id half = OverworldRenderer::decalFor(Biome::GRASSLAND, 0, false, hash, 4.5);
-    if (half != COUNT)
+    if (half != COUNT) {
       EXPECT_NE(OverworldRenderer::decalFor(Biome::GRASSLAND, 0, false, hash, 11.0), COUNT);
+    }
   }
 }
 

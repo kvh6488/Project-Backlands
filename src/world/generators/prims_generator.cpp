@@ -30,8 +30,6 @@ void PrimsGenerator::generate(Maze &maze, std::mt19937 &rng,
     }
   }
 
-  const auto &rooms = maze.getRooms();
-
   // --- STEP 3: Punch Doorways ---
   GeneratorUtils::punchDoorways(maze, rng, maze.getRooms());
 }
@@ -52,7 +50,7 @@ int PrimsGenerator::carveFromRoom(Maze &maze, std::mt19937 &rng,
   // the perimeter of the STARTING room to find a solid rock wall to start
   // carving.
 
-  if (startRoomIndex >= 0 && startRoomIndex < rooms.size()) {
+  if (startRoomIndex >= 0 && startRoomIndex < (int)rooms.size()) {
     const auto &room = rooms[startRoomIndex];
 
     for (int ix = room.x; ix < room.x + room.width; ++ix) {
@@ -182,7 +180,7 @@ void PrimsGenerator::generateZone(Maze &maze, std::mt19937 &rng, int startX,
   int endY = startY + height - 1;
 
   // 1. Identify all rooms that fall inside the new 2D zone
-  for (int i = 0; i < rooms.size(); ++i) {
+  for (int i = 0; i < (int)rooms.size(); ++i) {
     if (rooms[i].x >= startX && rooms[i].x + rooms[i].width <= endX + 1 &&
         rooms[i].y >= startY && rooms[i].y + rooms[i].height <= endY + 1) {
       zoneRooms.push_back(i);

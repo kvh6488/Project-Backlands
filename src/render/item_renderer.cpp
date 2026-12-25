@@ -7,11 +7,20 @@
 #include <cmath>
 #include <iostream>
 
+namespace {
+// Which colour a piece of furniture is, decided by its cell so that it never
+// changes. Multiplied as unsigned, which wraps; the same product in int
+// overflows from about x = 30 on, and that is undefined behaviour.
+unsigned int cellHash(int x, int y) {
+  return (unsigned int)x * 73856093u ^ (unsigned int)y * 19349663u;
+}
+} // namespace
+
 ItemRenderer::ItemRenderer() {
-  m_postApocWorkshopTextures = {0};
-  m_mushroomTexture = {0};
-  m_postApocIconsTexture = {0};
-  m_workshopPropIcons = {0};
+  m_postApocWorkshopTextures = {};
+  m_mushroomTexture = {};
+  m_postApocIconsTexture = {};
+  m_workshopPropIcons = {};
 }
 
 void ItemRenderer::loadTextures() {
@@ -157,7 +166,7 @@ void ItemRenderer::drawQueued(int x, int y) const {
 
     // --- Color Variant Logic ---
     // Deterministically pick red or blue based on coordinates
-    unsigned int hash = (unsigned int)(x * 73856093 ^ y * 19349663);
+    unsigned int hash = cellHash(x, y);
     if (hash % 2 == 0) {
       row += 4;
     }
@@ -217,7 +226,7 @@ ItemRenderer::computeTableSprite(const World &world, int x, int y) const {
     return out;
   }
 
-  bool isGrey = ((unsigned int)(x * 73856093 ^ y * 19349663) % 2 == 0);
+  bool isGrey = (cellHash(x, y) % 2 == 0);
 
   // Source rectangles in art pixels. The workshop sheet is an 8px atlas once
   // halved, so a table top can be a half-tile tall; the density is still

@@ -49,18 +49,22 @@ bool pickTile(ImVec2 mapPos, ImVec2 mapSize, int worldW, int worldH, int &tx,
 
 } // namespace
 
-DebugOverlay::DebugOverlay(bool devToolsAvailable)
-    : m_available(devToolsAvailable), m_visible(devToolsAvailable) {
-  m_mapTexture.id = 0;
-}
+void DebugOverlay::onWindowReady() { rlImGuiSetup(true); }
 
-DebugOverlay::~DebugOverlay() {
+void DebugOverlay::onWindowClosing() {
   if (m_mapTexture.id != 0) {
     UnloadRenderTexture(m_mapTexture);
+    m_mapTexture = {};
   }
   if (m_islandTexture.id != 0) {
     UnloadTexture(m_islandTexture);
+    m_islandTexture = {};
   }
+  rlImGuiShutdown();
+}
+
+bool DebugOverlay::wantsMouse() const {
+  return m_visible && ImGui::GetIO().WantCaptureMouse;
 }
 
 // ----------------------------------------------------------------------------

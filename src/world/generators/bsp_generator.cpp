@@ -120,7 +120,7 @@ void BSPGenerator::generate(Maze &maze, std::mt19937 &rng) {
   float minDistance = 999999.0f;
 
   const auto &rooms = maze.getRooms();
-  for (int i = 0; i < rooms.size(); ++i) {
+  for (int i = 0; i < (int)rooms.size(); ++i) {
     float roomCenterX = rooms[i].x + rooms[i].width / 2.0f;
     float roomCenterY = rooms[i].y + rooms[i].height / 2.0f;
 

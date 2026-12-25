@@ -211,8 +211,9 @@ TEST(IslandTest, NoOpenLakeSitsInAMarsh) {
       }
   }
   for (size_t id = 0; id < bank.size(); ++id)
-    if (bank[id] >= 20)
+    if (bank[id] >= 20) {
       EXPECT_LE(2 * wet[id], bank[id]) << "lake " << id;
+    }
 }
 
 TEST(IslandTest, SwampsKeepToTheirInlandBand) {
@@ -370,8 +371,9 @@ TEST(IslandTest, CoastalScrubTakesAboutAThirdOfTheCoast) {
   EXPECT_GT((float)covered / shore.size(), 0.22f);
   EXPECT_LT((float)covered / shore.size(), 0.40f);
   for (int c = 0; c < m.n * m.n; ++c)
-    if (m.coastalShore[c])
+    if (m.coastalShore[c]) {
       ASSERT_FALSE(m.ocean[c]) << c;
+    }
 }
 
 TEST(IslandTest, CoastalScrubAndDuneBeachesKeepToAChosenShore) {

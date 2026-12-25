@@ -291,7 +291,7 @@ void ItemSpawner::spawnCupboards(Maze &maze, int target, int boundsX,
 
     auto getEmptySlot = [&]() -> int {
       std::vector<int> emptySlots;
-      for (int i = 0; i < inv.size(); ++i) {
+      for (int i = 0; i < (int)inv.size(); ++i) {
         if (inv[i].type == ItemType::NONE)
           emptySlots.push_back(i);
       }

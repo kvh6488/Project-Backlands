@@ -1,0 +1,73 @@
+# Builds the game and runs the unit tests and every headless scenario, twice
+# over: once plain, once under AddressSanitizer + UBSan. Linux, because that is
+# where the sanitizers are; the game itself ships from the MinGW presets.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - preset: linux-debug
+            dir: build-linux
+          - preset: linux-sanitize
+            dir: build-sanitize
+    env:
+      # The GL driver under Xvfb leaks at exit, which is not ours to fix.
+      ASAN_OPTIONS: detect_leaks=0
+      UBSAN_OPTIONS: print_stacktrace=1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install raylib's build dependencies and a virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev \
+            libgl1-mesa-dev libgl1-mesa-dri xvfb xauth
+
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }}
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+
+      - name: Unit tests
+        run: ctest --preset ${{ matrix.preset }} -j 4
+
+      - name: Headless scenarios
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" bash tools/run_scenarios.sh ${{ matrix.dir }}
+
+      - name: Keep the scenario output of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scenarios-${{ matrix.preset }}
+          path: artifacts/check
+          if-no-files-found: ignore
+
+  # The shipping build leaves out dev/ and ImGui. Nobody plays it day to day,
+  # so without this a stray include would go unnoticed until release.
+  ship:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev \
+            libgl1-mesa-dev
+      - run: cmake --preset linux-debug -DBACKLANDS_DEV_TOOLS=OFF
+      - run: cmake --build --preset linux-debug

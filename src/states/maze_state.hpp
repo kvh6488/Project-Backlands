@@ -1,6 +1,6 @@
 #pragma once
 
-#include "dev/debug_overlay.hpp"
+#include "core/dev_panel.hpp"
 #include "core/render_settings.hpp"
 #include "core/viewport.hpp"
 #include "ui/ui_manager.hpp"
@@ -10,15 +10,13 @@
 #include "raylib.h"
 #include "states/game_state.hpp"
 #include "states/run.hpp"
-#include "world/item_spawner.hpp"
 #include "world/maze.hpp"
+#include "world/underworld.hpp"
 #include "render/maze_renderer.hpp"
-#include <random>
-#include <vector>
 
-
-// The underworld: exploring the maze. Borrows the Run for its seed and its
-// player; owns everything that exists only down here.
+// Exploring the maze: input, camera, drawing and popups. Borrows the maze and
+// the player from the Run and owns only presentation, so leaving this state
+// destroys nothing the run needs.
 class MazeState : public GameState {
 public:
   // capture is the headless harness's hook set (null in the shipping game);
@@ -26,7 +24,7 @@ public:
   // diffable.
   // spawnOverride: see game_state.hpp. The area (room or corridor) follows
   // the cell it names.
-  MazeState(Run &run, UIManager &uiManager, DebugOverlay &debugOverlay,
+  MazeState(Run &run, UIManager &uiManager, DevPanel &devPanel,
             CaptureSink *capture = nullptr,
             float blitScale = RenderSettings{}.blitScale,
             const SpawnOverride *spawnOverride = nullptr);
@@ -38,19 +36,13 @@ public:
   void render(const InputState &in) override;
   void snapshot(Telemetry &out) const override;
 
-  // The world-building half of onEnter, split out so a test can run it (and
-  // a regeneration) without a window. Both are the shipping entry points -
-  // the debug panel's regen button goes through regenerateTicTacToeZones too.
-  void generateWorld();
-  void regenerateTicTacToeZones();
+  // Puts the Run's player at the maze's spawn. The part of onEnter a test can
+  // run without a window.
+  void placePlayer();
+  // Shifts the maze under the player and refreshes the cached maps - the
+  // entry point the debug panel's button goes through.
+  void shiftZones();
   const Maze &getMaze() const { return m_maze; }
-  unsigned int getSeed() const { return m_seed; }
-
-  // The eight shifting strips, derived from the world's dimensions rather than
-  // hardcoded to 250x150. A pure function of its arguments — no instance state
-  // — so the layout can be pinned by a test without standing up a window.
-  static std::vector<Maze::Room> buildTicTacToeZones(int width, int height,
-                                                     int thickness);
 
 private:
   void handleInput(const InputState &in);
@@ -61,17 +53,16 @@ private:
     return {p.x / s, p.y / s};
   }
 
-  // Width of every shifting strip, in cells. The roadmap plans to vary this
-  // per night as the run escalates.
-  // Keep it >= 6: BSPLeaf::createRooms assumes a leaf at least 6 cells across
-  // and its room-size distribution inverts below that.
-  int m_zoneThickness = 14;
+  // Every cached picture of the layout: the debug minimap and the magic
+  // book's map. Call after anything that changes the maze.
+  void markMapsDirty();
+  void closeCupboard();
 
   // Reference to the global UI Manager
   UIManager &m_uiManager;
   // Development panel. It only edits m_renderSettings and raises request
   // flags; it never touches the world directly.
-  DebugOverlay &m_debugOverlay;
+  DevPanel &m_devPanel;
 
   // Presentation values the debug panel tunes but the game owns.
   RenderSettings m_renderSettings;
@@ -80,12 +71,8 @@ private:
 
   // --- Core Systems ---
   Run &m_run;
-  unsigned int m_seed; // m_run.seed, copied for the RNG initialisers below
-  std::mt19937 m_rng;
-  // Each regeneration seeds its own RNG from (m_seed, m_regenCount), so the
-  // Nth regen of a seed is the same world no matter what happened in between.
-  int m_regenCount = 0;
-  Maze m_maze;
+  Underworld &m_underworld; // m_run.underworld()
+  Maze &m_maze;             // m_underworld.maze()
   Player &m_player; // m_run.player
   bool m_hasSpawnOverride;
   SpawnOverride m_spawnOverride;
@@ -97,7 +84,6 @@ private:
   ItemRenderer m_itemRenderer;
   PlayerRenderer m_playerRenderer;
   DrawQueue m_drawQueue; // the Y-sorted pass: player + furniture
-  ItemSpawner m_itemSpawner;
 
   // --- Visual Effects ---
   Shader m_tripShader;

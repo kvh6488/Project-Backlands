@@ -1,74 +1,61 @@
 #include "states/maze_state.hpp"
 #include "render/theme.hpp"
 #include "items/item_database.hpp"
-#include "world/generators/bsp_generator.hpp"
-#include "world/generators/loop_generator.hpp"
-#include "world/generators/prims_generator.hpp"
-#include "world/generators/tunnel_borer.hpp"
+#include "world/item_spawner.hpp"
 #include <algorithm>
 #include <cmath>
 #include "core/asset_load.hpp"
 #include "render/view_bounds.hpp"
-#include "dev/debug_log.hpp"
-#include <iostream>
+#include "core/debug_log.hpp"
 
 MazeState::MazeState(Run &run, UIManager &uiManager,
-                     DebugOverlay &debugOverlay, CaptureSink *capture,
+                     DevPanel &devPanel, CaptureSink *capture,
                      float blitScale, const SpawnOverride *spawnOverride)
-    : m_uiManager(uiManager), m_debugOverlay(debugOverlay), m_capture(capture),
-      m_run(run), m_seed(run.seed), m_rng(m_seed),
-      m_maze(250, 150, grid::CELL, m_seed), m_player(run.player),
-      m_hasSpawnOverride(spawnOverride != nullptr),
+    : m_uiManager(uiManager), m_devPanel(devPanel), m_capture(capture),
+      m_run(run), m_underworld(run.underworld()), m_maze(m_underworld.maze()),
+      m_player(run.player), m_hasSpawnOverride(spawnOverride != nullptr),
       m_spawnOverride(spawnOverride ? *spawnOverride : SpawnOverride{0, 0}),
-      m_itemSpawner(m_rng), m_totalTime(0.0f) {
+      m_totalTime(0.0f) {
   m_renderSettings.blitScale = blitScale;
 }
 
 MazeState::~MazeState() {}
 
-void MazeState::generateWorld() {
-  debuglog::log("MAZE", "generating %dx%d world from seed %u",
-                m_maze.getWidth(), m_maze.getHeight(), m_seed);
-  m_debugOverlay.setSeed(m_seed);
-
-  BSPGenerator bsp;
-  bsp.generate(m_maze, m_rng);
-  int midRoomIdx = bsp.getMiddleRoomIndex();
-
-  PrimsGenerator prims;
-  prims.generate(m_maze, m_rng, midRoomIdx);
-
-  LoopGenerator loops;
-  loops.generate(m_maze, m_rng);
-
-  TunnelBorer borer;
-  borer.ensureConnectivity(m_maze);
-
-  prims.pruneSmallAlcoves(m_maze, 5);
-  m_itemSpawner.spawnInitialItems(m_maze);
-
-  m_debugOverlay.markMapDirty();
-  m_uiManager.markMagicBookMapDirty();
-
-  Vector2 playerStartPos = {0.0f, 0.0f};
-  if (!m_maze.getRooms().empty() && midRoomIdx >= 0) {
-    const auto &closestRoom = m_maze.getRooms()[midRoomIdx];
-    playerStartPos.x =
-        (closestRoom.x + closestRoom.width / 2.0f) * m_maze.getCellSize();
-    playerStartPos.y =
-        (closestRoom.y + closestRoom.height / 2.0f) * m_maze.getCellSize();
-  }
-  // Place, never rebuild: the player belongs to the Run, bag and all.
+void MazeState::placePlayer() {
+  Vector2 pos = m_underworld.spawnPosition();
   AreaState area = AreaState::ROOM;
   if (m_hasSpawnOverride) {
     const int cell = m_maze.getCellSize();
-    playerStartPos = {m_spawnOverride.x * cell + cell / 2.0f,
-                      m_spawnOverride.y * cell + cell / 2.0f};
+    pos = {m_spawnOverride.x * cell + cell / 2.0f,
+           m_spawnOverride.y * cell + cell / 2.0f};
     if (m_maze.getCell(m_spawnOverride.x, m_spawnOverride.y) ==
         Maze::CELL_CORRIDOR)
       area = AreaState::CORRIDOR;
   }
-  m_player.teleport(playerStartPos, area);
+  // Place, never rebuild: the player belongs to the Run, bag and all.
+  m_player.teleport(pos, area);
+  m_devPanel.setSeed(m_run.seed);
+  markMapsDirty(); // the maze may have shifted since it was last drawn
+}
+
+void MazeState::shiftZones() {
+  m_underworld.shiftZones();
+  markMapsDirty();
+}
+
+void MazeState::markMapsDirty() {
+  m_devPanel.markMapDirty();
+  m_uiManager.markMagicBookMapDirty();
+}
+
+// The cupboard is the maze's and the panel over it is the UI's, and both
+// outlive this state - so an open one is shut on the way out.
+void MazeState::closeCupboard() {
+  if (!m_uiManager.isCupboardInventoryOpen())
+    return;
+  m_maze.setItemState(m_uiManager.getOpenedCupboardX(),
+                      m_uiManager.getOpenedCupboardY(), 0);
+  m_uiManager.closeCupboard();
 }
 
 void MazeState::onEnter() {
@@ -77,13 +64,13 @@ void MazeState::onEnter() {
   m_itemRenderer.loadTextures();
   m_playerRenderer.loadTextures();
 
-  // 2. Generate Initial Maze and place the player
-  generateWorld();
+  // 2. Place the player. The maze itself is the Run's, already built.
+  placePlayer();
 
   // 3. Initialize Camera (canvas space; see core/viewport.hpp)
   m_canvas = Viewport::canvasFor(GetScreenWidth(), GetScreenHeight(),
                                  m_renderSettings.blitScale);
-  m_camera = {0};
+  m_camera = {};
   m_camera.target = m_player.getPosition();
   m_camera.offset = m_canvas.center();
   m_camera.rotation = 0.0f;
@@ -97,19 +84,20 @@ void MazeState::onEnter() {
 }
 
 void MazeState::onExit() {
+  closeCupboard();
   UnloadRenderTexture(m_screenTarget);
   UnloadShader(m_tripShader);
 }
 
 void MazeState::update(float dt, const InputState &in) {
-  m_run.calendar.advance(); // the day counter runs below at the same rate
+  m_run.advance(); // the day counter runs below at the same rate
   if (in.toggleFullscreen) {
     ToggleFullscreen();
   }
 
-  if (m_debugOverlay.triggerTicTacToeRegen()) {
-    regenerateTicTacToeZones();
-    m_debugOverlay.clearTicTacToeRegen();
+  if (m_devPanel.triggerTicTacToeRegen()) {
+    shiftZones();
+    m_devPanel.clearTicTacToeRegen();
   }
 
   if (m_renderSettings.lightSettingsChanged) {
@@ -181,9 +169,7 @@ void MazeState::update(float dt, const InputState &in) {
   }
 
   if (m_focusedCupboardX == -1 && m_uiManager.isCupboardInventoryOpen()) {
-    m_maze.setItemState(m_uiManager.getOpenedCupboardX(),
-                        m_uiManager.getOpenedCupboardY(), 0);
-    m_uiManager.closeCupboard();
+    closeCupboard();
     if (m_uiManager.isInventoryOpen()) {
       m_uiManager.toggleInventory();
     }
@@ -217,6 +203,7 @@ void MazeState::update(float dt, const InputState &in) {
   }
 
   // --- Radiation Flicker Logic ---
+  std::mt19937 &flickerRng = m_run.streams.radiationFlicker;
   if (m_maze.getRadiationLevel(playerGridX, playerGridY) > 0) {
     m_radiationFlickerTimer += dt;
     if (m_radiationFlickerTimer > m_radiationNextFlickerTime) {
@@ -224,7 +211,7 @@ void MazeState::update(float dt, const InputState &in) {
       float t = m_radiationFlickerTimer - m_radiationNextFlickerTime;
       if (t < flickerDuration) {
         float envelope = sinf((t / flickerDuration) * PI);
-        float jitter = ((float)GetRandomValue(0, 100) / 100.0f) * 0.4f;
+        float jitter = ((float)rng::range(flickerRng, 0, 100) / 100.0f) * 0.4f;
         m_radiationDarknessAlpha = envelope * 0.7f + jitter * envelope;
         if (m_radiationDarknessAlpha > 0.98f)
           m_radiationDarknessAlpha = 0.98f;
@@ -233,7 +220,7 @@ void MazeState::update(float dt, const InputState &in) {
       } else {
         m_radiationDarknessAlpha = 0.0f;
         m_radiationFlickerTimer = 0.0f;
-        m_radiationNextFlickerTime = (float)GetRandomValue(350, 550) / 100.0f;
+        m_radiationNextFlickerTime = (float)rng::range(flickerRng, 350, 550) / 100.0f;
       }
     } else {
       m_radiationDarknessAlpha = 0.0f;
@@ -245,33 +232,33 @@ void MazeState::update(float dt, const InputState &in) {
         m_radiationDarknessAlpha = 0.0f;
     }
     m_radiationFlickerTimer = 0.0f;
-    m_radiationNextFlickerTime = (float)GetRandomValue(350, 550) / 100.0f;
+    m_radiationNextFlickerTime = (float)rng::range(flickerRng, 350, 550) / 100.0f;
   }
 
   // --- Check Player Events ---
   if (m_player.pollEventMushroomFullTripStarted()) {
     if (m_player.hasPickedUpMagicBook()) {
       debuglog::log("BOOK", "skipped - already picked up this run");
-      m_debugOverlay.setMagicBookStatus("skipped: book already picked up");
-    } else if (GetRandomValue(0, 2) != 0) { // 33% chance
+      m_devPanel.setMagicBookStatus("skipped: book already picked up");
+    } else if (rng::range(m_run.streams.magicBook, 0, 2) != 0) { // 33% chance
       debuglog::log("BOOK", "skipped - lost the 1-in-3 roll");
-      m_debugOverlay.setMagicBookStatus("skipped: lost the 1-in-3 roll");
+      m_devPanel.setMagicBookStatus("skipped: lost the 1-in-3 roll");
     } else {
       attemptMagicBookSpawn();
     }
   }
 
   // Debug: force a spawn from the ImGui panel, bypassing the whole ritual.
-  if (m_debugOverlay.triggerMagicBookSpawn()) {
-    m_debugOverlay.clearMagicBookSpawn();
+  if (m_devPanel.triggerMagicBookSpawn()) {
+    m_devPanel.clearMagicBookSpawn();
     attemptMagicBookSpawn();
   }
 
   // Debug: minimap click. Walls snap to the nearest floor; the area follows
   // the cell, as with the --spawn override.
-  if (m_debugOverlay.triggerTeleport()) {
-    m_debugOverlay.clearTeleport();
-    int tx = m_debugOverlay.teleportX(), ty = m_debugOverlay.teleportY();
+  if (m_devPanel.triggerTeleport()) {
+    m_devPanel.clearTeleport();
+    int tx = m_devPanel.teleportX(), ty = m_devPanel.teleportY();
     if (m_maze.nearestOpenCell(tx, ty, 16)) {
       const float cell = (float)m_maze.getCellSize();
       m_player.teleport({tx * cell + cell / 2.0f, ty * cell + cell / 2.0f},
@@ -283,24 +270,23 @@ void MazeState::update(float dt, const InputState &in) {
   }
 
   // --- Debug trip controls ---
-  if (m_debugOverlay.triggerForceTrip()) {
-    m_debugOverlay.clearForceTrip();
+  if (m_devPanel.triggerForceTrip()) {
+    m_devPanel.clearForceTrip();
     m_player.debugForceTrip(60.0f);
     debuglog::log("TRIP", "forced full trip for 60s");
   }
-  if (m_debugOverlay.triggerEndTrip()) {
-    m_debugOverlay.clearEndTrip();
+  if (m_devPanel.triggerEndTrip()) {
+    m_devPanel.clearEndTrip();
     m_player.debugEndTrip();
     debuglog::log("TRIP", "trip ended by debug panel");
   }
 
-  if (m_maze.isMagicBookSpawned() && !m_debugOverlay.isMagicBookPinned() &&
+  if (m_maze.isMagicBookSpawned() && !m_devPanel.isMagicBookPinned() &&
       m_player.getMushroomEffectStrength() < 1.0f) {
     debuglog::log("BOOK", "despawned - trip strength fell below 1.0");
     m_maze.despawnMagicBook();
-    m_debugOverlay.setMagicBookStatus("despawned: trip strength fell below 1.0");
-    m_debugOverlay.markMapDirty();
-    m_uiManager.markMagicBookMapDirty();
+    m_devPanel.setMagicBookStatus("despawned: trip strength fell below 1.0");
+    markMapsDirty();
   }
 
   if (m_player.pollEventMapCrafted()) {
@@ -344,7 +330,7 @@ void MazeState::update(float dt, const InputState &in) {
   if (m_player.pollEventPassOutComplete()) {
     const auto &rooms = m_maze.getRooms();
     if (!rooms.empty()) {
-      int randomIdx = GetRandomValue(0, rooms.size() - 1);
+      int randomIdx = rng::range(m_run.streams.passOut, 0, (int)rooms.size() - 1);
       const auto &room = rooms[randomIdx];
       Vector2 newPos = {(room.x + room.width / 2.0f) * m_maze.getCellSize(),
                         (room.y + room.height / 2.0f) * m_maze.getCellSize()};
@@ -367,11 +353,7 @@ void MazeState::handleInput(const InputState &in) {
         m_uiManager.setActiveHotbarSlot(m_uiManager.getActiveHotbarSlot() %
                                         HOTBAR_SLOTS);
       }
-      if (m_uiManager.isCupboardInventoryOpen()) {
-        m_maze.setItemState(m_uiManager.getOpenedCupboardX(),
-                            m_uiManager.getOpenedCupboardY(), 0);
-        m_uiManager.closeCupboard();
-      }
+      closeCupboard();
     }
   }
 
@@ -489,7 +471,7 @@ Vector2 MazeState::computeTripFollowOffset() const {
   float waveY = cosf(u * 12.0f + t * 2.0f) * 0.015f * strength +
                 cosf(v * 4.0f + t * 1.2f) * 0.02f * strength;
 
-  float follow = m_debugOverlay.getBookTripFollow();
+  float follow = m_devPanel.getBookTripFollow();
   float zoom = m_camera.zoom != 0.0f ? m_camera.zoom : 1.0f;
 
   // UV -> screen pixels -> world units (BeginMode2D scales by zoom).
@@ -507,24 +489,24 @@ void MazeState::attemptMagicBookSpawn() {
   int gridY = m_maze.toGridY(m_player.getPosition().y);
 
   ItemSpawner::BookSpawnResult result =
-      m_itemSpawner.spawnMagicBookOfMaps(m_maze, gridX, gridY);
+      ItemSpawner(m_run.streams.magicBook)
+          .spawnMagicBookOfMaps(m_maze, gridX, gridY);
 
   if (result == ItemSpawner::BookSpawnResult::SPAWNED) {
     debuglog::log("BOOK", "SPAWNED at (%d, %d), player at (%d, %d)",
                   m_maze.getMagicBookX(), m_maze.getMagicBookY(), gridX, gridY);
-    m_debugOverlay.setMagicBookStatus(
+    m_devPanel.setMagicBookStatus(
         TextFormat("SPAWNED at (%d, %d), player at (%d, %d)",
                    m_maze.getMagicBookX(), m_maze.getMagicBookY(), gridX,
                    gridY));
     // The debug map draws a purple marker at the book's cell - that marker is
     // the bisector: visible on the map but absent on screen means the bug is
     // in the renderer, not the spawner.
-    m_debugOverlay.markMapDirty();
-    m_uiManager.markMagicBookMapDirty();
+    markMapsDirty();
   } else {
     debuglog::log("BOOK", "FAILED - no table within 20 tiles of (%d, %d)",
                   gridX, gridY);
-    m_debugOverlay.setMagicBookStatus(TextFormat(
+    m_devPanel.setMagicBookStatus(TextFormat(
         "FAILED: no table within 20 tiles of (%d, %d)", gridX, gridY));
   }
 }
@@ -619,7 +601,7 @@ void MazeState::render(const InputState &in) {
   m_itemRenderer.renderMagicBookOverlay(m_maze, windowCamera, window,
                                         m_player.getAreaState(),
                                         computeTripFollowOffset(),
-                                        m_debugOverlay.getBookGlowScale(),
+                                        m_devPanel.getBookGlowScale(),
                                         m_totalTime);
   EndMode2D();
 
@@ -644,7 +626,7 @@ void MazeState::render(const InputState &in) {
   // the last draw of the frame, so the overlay goes after the game UI.
   m_uiManager.render(m_player, m_maze, m_itemRenderer, m_isDroppingItem,
                      m_totalTime, in);
-  m_debugOverlay.render(m_player, m_maze, m_renderSettings,
+  m_devPanel.render(m_player, m_maze, m_renderSettings,
                         m_uiManager.getUIScale());
 
   if (m_capture) {
@@ -714,103 +696,7 @@ void MazeState::snapshot(Telemetry &out) const {
   out.mazeHeight = m_maze.getHeight();
   out.nonWallCount = m_maze.getNonWallCount();
   out.corridorCount = m_maze.getCorridorCount();
-  out.regenCount = m_regenCount;
+  out.regenCount = m_underworld.shiftCount();
   out.radiationLevel = m_maze.getRadiationLevel(out.playerCellX, out.playerCellY);
   out.radiationDarkness = m_radiationDarknessAlpha;
-}
-
-// ============================================================================
-// buildTicTacToeZones - the eight shifting strips, derived from maze size
-// ============================================================================
-// Two full-height vertical strips and two horizontal bands, the bands cut into
-// three segments by the verticals - a noughts-and-crosses board. These used to
-// be eight hardcoded rectangles that were only correct at 250x150.
-//
-// The strip positions are fractions of each dimension (22%/72% across, 20%/70%
-// down), computed with integer arithmetic so they reproduce the original
-// hand-tuned numbers exactly at 250x150 rather than drifting by a rounding
-// error. The asymmetry is deliberate: it makes the centre band the largest, so
-// the middle of the world shifts least.
-// ============================================================================
-std::vector<Maze::Room> MazeState::buildTicTacToeZones(int width, int height,
-                                                          int thickness) {
-  const int w = width;
-  const int h = height;
-  const int t = thickness;
-
-  const int vx[2] = {w * 22 / 100, w * 72 / 100}; // 55, 180 at width 250
-  const int hy[2] = {h * 20 / 100, h * 70 / 100}; // 30, 105 at height 150
-
-  // Where each horizontal segment starts, and how wide it is: the gaps the
-  // vertical strips leave behind.
-  const int segX[3] = {0, vx[0] + t, vx[1] + t};
-  const int segW[3] = {vx[0], vx[1] - (vx[0] + t), w - (vx[1] + t)};
-
-  std::vector<Maze::Room> zones;
-  zones.push_back({vx[0], 0, t, h});
-  zones.push_back({vx[1], 0, t, h});
-
-  for (int band = 0; band < 2; ++band) {
-    for (int seg = 0; seg < 3; ++seg) {
-      if (segW[seg] > 0) {
-        zones.push_back({segX[seg], hy[band], segW[seg], t});
-      }
-    }
-  }
-  return zones;
-}
-
-void MazeState::regenerateTicTacToeZones() {
-  std::vector<Maze::Room> zones =
-      buildTicTacToeZones(m_maze.getWidth(), m_maze.getHeight(), m_zoneThickness);
-
-  std::vector<std::map<ItemType, int>> removedPerZone(zones.size());
-  for (size_t i = 0; i < zones.size(); ++i) {
-    const auto &z = zones[i];
-    int startX = std::max(0, z.x - 1);
-    int startY = std::max(0, z.y - 1);
-    int w = std::min(m_maze.getWidth() - startX, z.width + 2);
-    int h = std::min(m_maze.getHeight() - startY, z.height + 2);
-    removedPerZone[i] = m_maze.clearItemsInZone(startX, startY, w, h);
-  }
-
-  m_maze.clearShiftingZones();
-  for (const auto &z : zones) {
-    m_maze.addShiftingZone(z.x, z.y, z.width, z.height);
-    m_maze.eraseZone(z.x, z.y, z.width, z.height);
-  }
-
-  // Golden-ratio stride spreads consecutive counts across the seed space so
-  // regen N and N+1 do not share a prefix of their random streams.
-  std::mt19937 regenRng(m_seed + 0x9E3779B9u * (unsigned int)(++m_regenCount));
-  BSPGenerator bsp;
-  PrimsGenerator prims;
-  LoopGenerator loops;
-
-  for (const auto &z : zones) {
-    bsp.generateZone(m_maze, regenRng, z.x, z.y, z.width, z.height);
-  }
-  for (const auto &z : zones) {
-    prims.generateZone(m_maze, regenRng, z.x, z.y, z.width, z.height);
-  }
-  for (const auto &z : zones) {
-    loops.generateZone(m_maze, regenRng, z.x, z.y, z.width, z.height);
-  }
-
-  TunnelBorer borer;
-  borer.ensureConnectivity(m_maze);
-  prims.pruneSmallAlcoves(m_maze, 5);
-
-  for (size_t i = 0; i < zones.size(); ++i) {
-    const auto &z = zones[i];
-    int startX = std::max(0, z.x - 1);
-    int startY = std::max(0, z.y - 1);
-    int w = std::min(m_maze.getWidth() - startX, z.width + 2);
-    int h = std::min(m_maze.getHeight() - startY, z.height + 2);
-    m_itemSpawner.respawnItems(m_maze, removedPerZone[i], startX, startY, w, h);
-  }
-
-  m_maze.calculateRadiationZones();
-  m_debugOverlay.markMapDirty();
-  m_uiManager.markMagicBookMapDirty();
 }

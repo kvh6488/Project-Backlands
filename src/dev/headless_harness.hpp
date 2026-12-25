@@ -22,7 +22,7 @@
 // ============================================================================
 
 #include "core/capture.hpp"
-#include "dev/debug_log.hpp"
+#include "core/debug_log.hpp"
 #include "dev/json_writer.hpp"
 #include "dev/scripted_input.hpp"
 #include "raylib.h"

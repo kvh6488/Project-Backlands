@@ -6,7 +6,7 @@
 #include "states/maze_state.hpp"
 #include "world/maze.hpp"
 #include "render/view_bounds.hpp"
-#include "dev/debug_overlay.hpp"
+#include "core/dev_panel.hpp"
 #include "items/item_database.hpp"
 #include "ui/ui_manager.hpp"
 #include <chrono>
@@ -17,7 +17,7 @@
 
 // 1. Initialize a small 10x10 maze
 TEST(MazeTest, Constructor) {
-  Maze maze(10, 10, 32, 12345);
+  Maze maze(10, 10, 32);
   EXPECT_EQ(maze.getWidth(), 10);
   EXPECT_EQ(maze.getHeight(), 10);
   EXPECT_EQ(maze.getCellSize(), 32);
@@ -25,7 +25,7 @@ TEST(MazeTest, Constructor) {
 
 // 2. Test getIndex
 TEST(MazeTest, GetIndexMath) {
-  Maze maze(10, 10, 32, 12345);
+  Maze maze(10, 10, 32);
   EXPECT_EQ(maze.getIndex(5, 2), 25);
   EXPECT_EQ(maze.getIndex(0, 0), 0);
   EXPECT_EQ(maze.getIndex(9, 9), 99);
@@ -33,7 +33,7 @@ TEST(MazeTest, GetIndexMath) {
 
 // 4. Test setCell and getCell
 TEST(MazeTest, CellReadWrite) {
-  Maze maze(10, 10, 32, 12345);
+  Maze maze(10, 10, 32);
   EXPECT_EQ(maze.getCell(3, 3), Maze::CELL_WALL);
 
   maze.setCell(3, 3, Maze::CELL_CORRIDOR);
@@ -45,7 +45,7 @@ TEST(MazeTest, CellReadWrite) {
 
 // 5. Test Toroidal Modulo Wrapping
 TEST(MazeTest, ToroidalWrapping) {
-  Maze maze(10, 10, 32, 12345);
+  Maze maze(10, 10, 32);
 
   // Write to a coordinate physically outside the 10x10 grid.
   // X = -5 should wrap to X = 5
@@ -64,7 +64,7 @@ TEST(MazeTest, ToroidalWrapping) {
 // `(x + dx % w + w) % w` got wrong: % bound to dx alone, so any offset at or
 // beyond the grid width fell out of range.
 TEST(MazeTest, WrapHelpersNormaliseAnyOffset) {
-  Maze maze(10, 10, 32, 12345);
+  Maze maze(10, 10, 32);
 
   EXPECT_EQ(maze.wrapX(3), 3);
   EXPECT_EQ(maze.wrapY(3), 3);
@@ -86,7 +86,7 @@ TEST(MazeTest, WrapHelpersNormaliseAnyOffset) {
 // 6. Test BSP Generation
 TEST(MazeTest, BSPGenerationCarvesRooms) {
   // We use a fixed seed (12345) so the test is fully deterministic
-  Maze maze(40, 22, 32, 12345);
+  Maze maze(40, 22, 32);
 
   // 1. Before generation, the entire maze should be solid rock (0 rooms)
   int roomCountBefore = 0;
@@ -121,7 +121,7 @@ TEST(MazeTest, BSPGenerationCarvesRooms) {
 
 // 7. Test Corridor Generation (Prim's Algorithm)
 TEST(MazeTest, CorridorGenerationCarvesFloors) {
-  Maze maze(40, 22, 32, 12345);
+  Maze maze(40, 22, 32);
 
   // Generate rooms first (corridors need rooms to grow from)
   std::mt19937 rng(12345);
@@ -170,7 +170,7 @@ TEST(MazeTest, FullConnectivityEnsured) {
   // Record the seed in the GTest XML results for CI/CD tracking
   testing::Test::RecordProperty("RandomSeed", std::to_string(seed));
 
-  Maze maze(250, 150, 32, seed);
+  Maze maze(250, 150, 32);
 
   // Run the full generation pipeline
   std::mt19937 rng(seed);
@@ -247,7 +247,7 @@ TEST(MazeTest, FullConnectivityEnsured) {
 TEST(MazeTest, ZoneRegenerationConnectivity) {
   unsigned int seed = 123456789;
   std::mt19937 rng(seed);
-  Maze maze(250, 150, 32, seed);
+  Maze maze(250, 150, 32);
 
   // 1. Initial full generation
   BSPGenerator bsp;
@@ -341,7 +341,7 @@ TEST(MazeTest, ZoneRegenerationConnectivity) {
 TEST(MazeTest, NoDiagonalLeaks) {
   unsigned int seed = 987654321;
   std::mt19937 rng(seed);
-  Maze maze(250, 150, 32, seed);
+  Maze maze(250, 150, 32);
 
   auto scanForLeaks = [&](const std::string& stepName) {
     bool foundDiagonalLeak = false;
@@ -416,7 +416,7 @@ TEST(MazeTest, UniformRoomRadiation) {
   for (int i = 0; i < 5; ++i) {
     unsigned int seed = seeds[i];
     std::mt19937 rng(seed);
-    Maze maze(100, 100, 32, seed);
+    Maze maze(100, 100, 32);
     
     // Generate full maze
     BSPGenerator bsp;
@@ -495,14 +495,14 @@ TEST(MazeTest, UniformRoomRadiation) {
 // ============================================================================
 // Zone-regeneration item bookkeeping
 // ============================================================================
-// MazeState::regenerateTicTacToeZones erases eight strips of the world and
+// Underworld::shiftZones erases eight strips of the world and
 // asks the ItemSpawner to replenish exactly what was destroyed. That contract
 // is only as good as clearItemsInZone's report — an undercount silently thins
 // the world out a little more on every regeneration.
 // ============================================================================
 
 TEST(MazeItemLayerTest, ClearItemsInZoneReportsExactlyWhatItRemoved) {
-  Maze maze(20, 20, 32, 12345);
+  Maze maze(20, 20, 32);
 
   maze.setItem(5, 5, ItemType::TOXIC_WASTE);
   maze.setItem(6, 5, ItemType::MUSHROOM);
@@ -524,7 +524,7 @@ TEST(MazeItemLayerTest, ClearItemsInZoneReportsExactlyWhatItRemoved) {
 }
 
 TEST(MazeItemLayerTest, ClearItemsInZoneLeavesItemsOutsideTheZoneAlone) {
-  Maze maze(20, 20, 32, 12345);
+  Maze maze(20, 20, 32);
 
   maze.setItem(5, 5, ItemType::MUSHROOM);  // inside
   maze.setItem(10, 10, ItemType::MUSHROOM); // outside
@@ -540,7 +540,7 @@ TEST(MazeItemLayerTest, ClearItemsInZoneLeavesItemsOutsideTheZoneAlone) {
 // index inherits it: a cupboard landing on a former table root reads as
 // state 1 = open, and ItemRenderer draws it permanently ajar.
 TEST(MazeItemLayerTest, ClearItemsInZoneAlsoResetsItemState) {
-  Maze maze(20, 20, 32, 12345);
+  Maze maze(20, 20, 32);
 
   maze.setItem(5, 5, ItemType::TABLE);
   maze.setItemState(5, 5, 1); // horizontal-right table root
@@ -557,7 +557,7 @@ TEST(MazeItemLayerTest, ClearItemsInZoneAlsoResetsItemState) {
 // reporting true for a cell with no cupboard on it, and the map grows a little
 // on every night's regeneration.
 TEST(MazeItemLayerTest, ClearItemsInZoneAlsoDropsTheCupboardInventory) {
-  Maze maze(20, 20, 32, 12345);
+  Maze maze(20, 20, 32);
 
   maze.setItem(5, 5, ItemType::CUPBOARD);
   maze.getCupboardInventory(5, 5)[0] = {ItemType::PAPER, 2, 0};
@@ -582,7 +582,7 @@ TEST(MazeItemLayerTest, ClearItemsInZoneAlsoDropsTheCupboardInventory) {
 // hardcoded list held, so the refactor cannot have moved the world.
 // ============================================================================
 TEST(TicTacToeZoneTest, DerivedLayoutMatchesTheOriginalHardcodedRectangles) {
-  auto zones = MazeState::buildTicTacToeZones(250, 150, 14);
+  auto zones = Underworld::buildTicTacToeZones(250, 150, 14);
 
   const int expected[8][4] = {
       {55, 0, 14, 150},   {180, 0, 14, 150}, {0, 30, 55, 14},
@@ -602,7 +602,7 @@ TEST(TicTacToeZoneTest, DerivedLayoutMatchesTheOriginalHardcodedRectangles) {
 // count the items it reports and the spawner would over-replenish.
 TEST(TicTacToeZoneTest, StripsCoverDistinctCells) {
   const int w = 250, h = 150;
-  auto zones = MazeState::buildTicTacToeZones(w, h, 14);
+  auto zones = Underworld::buildTicTacToeZones(w, h, 14);
 
   std::vector<int> hits(w * h, 0);
   for (const auto &z : zones) {
@@ -626,7 +626,7 @@ TEST(TicTacToeZoneTest, StripsCoverDistinctCells) {
 // strips that run off the edge or invert.
 TEST(TicTacToeZoneTest, StaysInBoundsAtOtherWorldSizes) {
   const int w = 120, h = 80, t = 8;
-  auto zones = MazeState::buildTicTacToeZones(w, h, t);
+  auto zones = Underworld::buildTicTacToeZones(w, h, t);
 
   ASSERT_FALSE(zones.empty());
   for (const auto &z : zones) {
@@ -647,7 +647,7 @@ TEST(TicTacToeZoneTest, StaysInBoundsAtOtherWorldSizes) {
 // view; from a corridor you see corridor contents but never a room's interior.
 // ============================================================================
 TEST(ViewBoundsTest, IsCellRenderableAppliesTheRoomAndCorridorRules) {
-  Maze maze(20, 20, 32, 12345);
+  Maze maze(20, 20, 32);
 
   // A 3x3 room at (5,5), and a corridor cell away from it.
   for (int y = 5; y < 8; ++y)
@@ -701,12 +701,12 @@ TEST(DeterminismTest, SameSeedSurvivesZoneRegeneration) {
 
   auto run = [&]() {
     UIManager ui(1280, 720);
-    DebugOverlay overlay(false);
+    DevPanel panel;
     ::Run r(seed); // qualified: gtest's Test::Run() shadows it here
-    MazeState state(r, ui, overlay);
-    state.generateWorld();
+    MazeState state(r, ui, panel);
+    state.placePlayer();
     std::string initial = worldFingerprint(state.getMaze());
-    state.regenerateTicTacToeZones();
+    state.shiftZones();
     std::string regen = worldFingerprint(state.getMaze());
     EXPECT_NE(initial, regen) << "regeneration should actually change the world";
     return regen;

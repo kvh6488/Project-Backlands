@@ -3,7 +3,7 @@
 #include "core/capture.hpp"
 #include "core/input_state.hpp"
 #include "core/render_settings.hpp"
-#include "dev/debug_overlay.hpp"
+#include "core/dev_panel.hpp"
 #include "ui/ui_manager.hpp"
 #include "states/game_state.hpp"
 #include "states/run.hpp"
@@ -15,14 +15,12 @@ enum class StartWorld { MAZE, OVERWORLD };
 
 // Everything main() decides before the window exists. Defaults are the
 // shipping game; the headless harness (dev/headless_mode.hpp) fills in the
-// rest. The two pointers are non-owning: main keeps the objects alive for
+// rest. The three pointers are non-owning: main keeps the objects alive for
 // longer than the Application.
 struct AppConfig {
   unsigned int seed = 0;
   // Human-readable origin of the seed, purely for the startup log.
   const char *seedNote = nullptr;
-  // Arms the debug overlay; without it F1 does nothing. See dev/dev_mode.hpp.
-  bool devMode = false;
   StartWorld startWorld = StartWorld::MAZE;
   // Start on this tile instead of the world's spawn. Set by a scenario's
   // `spawn` line, never by the shipping game.
@@ -41,6 +39,7 @@ struct AppConfig {
 
   InputSource *input = nullptr;   // null = the keyboard
   CaptureSink *capture = nullptr; // null = nobody is watching
+  DevPanel *devPanel = nullptr;   // null = no debug panel, and no ImGui
 };
 
 // How run() should behave.
@@ -75,8 +74,10 @@ private:
   // Declared before every state so it outlives them: states borrow it.
   Run m_run;
   UIManager m_uiManager;
-  // Owned here rather than by a state so the panel survives future state
-  // switches (menu, death screen) and F1 keeps working across them.
-  DebugOverlay m_debugOverlay;
+  // m_devPanel points at the do-nothing m_noPanel unless the config supplied
+  // one. Held here rather than by a state so that the panel, and F1, carry on
+  // across state switches.
+  DevPanel m_noPanel;
+  DevPanel *m_devPanel;
   std::unique_ptr<GameState> m_currentState;
 };

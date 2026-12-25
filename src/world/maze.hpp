@@ -39,10 +39,8 @@ public:
       2; // Room floor — part of a BSP-carved office room
 
   // --- Constructor ---
-  // Creates a maze of the given dimensions.
-  // seed determines the random layout. Same seed = same maze.
-  Maze(int width, int height, int cellSize = grid::CELL,
-       unsigned int seed = 12345);
+  // Creates a solid block of wall. The generators carve it (Underworld).
+  Maze(int width, int height, int cellSize = grid::CELL);
   ~Maze();
 
   // --- Core Accessors ---

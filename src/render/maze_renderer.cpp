@@ -7,11 +7,11 @@
 #include <iostream>
 
 MazeRenderer::MazeRenderer() {
-  m_floorTileset = {0};
-  m_wallTileset = {0};
-  m_propTileset = {0};
-  m_lightGradient = {0};
-  m_lightMask = {0};
+  m_floorTileset = {};
+  m_wallTileset = {};
+  m_propTileset = {};
+  m_lightGradient = {};
+  m_lightMask = {};
   m_lightMaskReady = false;
 }
 

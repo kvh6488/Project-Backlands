@@ -34,7 +34,7 @@ protected:
   // A maze whose centre is an open room, big enough that the radius-2 drop
   // search can never wrap around the torus and land back on itself.
   static Maze makeRoomMaze() {
-    Maze maze(20, 20, CELL, 12345);
+    Maze maze(20, 20, CELL);
     for (int y = 6; y < 14; ++y) {
       for (int x = 6; x < 14; ++x) {
         maze.setCell(x, y, Maze::CELL_ROOM);
@@ -190,7 +190,7 @@ TEST_F(InventoryTest, DroppingTheLastOfAStackClearsTheSlot) {
 TEST_F(InventoryTest, DropKeepsTheItemWhenNoFloorCellIsFree) {
   // A one-tile room: the player's own cell is taken and everything within
   // the radius-2 search is solid wall, so the BFS finds nothing.
-  Maze maze(20, 20, CELL, 12345);
+  Maze maze(20, 20, CELL);
   maze.setCell(10, 10, Maze::CELL_ROOM);
   maze.setItem(10, 10, ItemType::CUPBOARD);
 

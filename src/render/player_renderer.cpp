@@ -5,7 +5,7 @@
 #include <iostream>
 
 PlayerRenderer::PlayerRenderer()
-    : m_playerTexture({0}), m_currentFrame(0), m_frameTimer(0.0f) {}
+    : m_playerTexture({}), m_currentFrame(0), m_frameTimer(0.0f) {}
 
 void PlayerRenderer::loadTextures() {
   if (IsWindowReady()) {

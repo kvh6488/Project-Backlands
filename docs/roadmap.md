@@ -174,11 +174,11 @@ Between knots the line follows a periodic monotone cubic (PCHIP), so it never ov
 
 **Deferred:** the player-facing HUD clock moves to Phase 13's HUD pass; ice bearing weight comes with swimming in Phase 9.
 
-### Phase 5.5 — Pre-Connection Refactor
+### Phase 5.5 (COMPLETE) — Pre-Connection Refactor
 Structural work that Phase 6 depends on, from the 06-10-2026 architecture review. No new gameplay.
-- **Worlds move into `Run`.** Today `OverworldState` owns the `Overworld` (change record included) and `MazeState` owns the `Maze`, so a state switch would destroy them. `Run` owns both worlds; states only borrow and draw them. The maze must also keep advancing while the player is on the surface (sleep shifts it), so its simulation cannot live only inside `MazeState::update`.
-- **Per-system RNG streams.** Gameplay still draws from raylib's global `GetRandomValue` (pass-out teleport, magic-book roll, radiation flicker) beside the seeded `mt19937`s. Give each system its own stream, seeded from the run seed and owned by `Run`, so adding a system never shifts another's rolls and headless replays stay byte-identical.
-- **Tooling hardening** *(cheap, any time before Phase 8)*: `-Wall -Wextra` (and `-Werror` once clean) in CMake; pin ImGui and rlImGui to commits; build the game sources once as a static library shared by both executables; a CI job that builds and runs the tests and the headless scenarios; a sanitizer build; move `DebugOverlay` behind an interface so `states/` no longer includes `dev/` and a release build can drop it.
+- **Worlds live in `Run` (built).** `Run` owns the `Overworld` and the new `Underworld` (the `Maze` plus its generation and zone shifts), each built on first use. States borrow them, so a state switch destroys nothing. A shift needs no `MazeState`, so sleeping on the surface can trigger one.
+- **Per-system RNG streams (built).** `core/rng.hpp` derives an independent `mt19937` per system from the run seed: magic book, pass-out room, radiation flicker, and a fresh one for each maze shift. Existing seeds still generate the same mazes; what grows back after a shift changed once.
+- **Tooling hardening (built).** `-Wall -Wextra -Werror` on our code; ImGui and rlImGui pinned to commits; the game compiled once as `backlands_core`; `DebugOverlay` behind the `DevPanel` interface, with a `mingw-ship` preset that leaves out `dev/` and ImGui; a GitHub Actions workflow that runs the tests and every scenario, plain and under ASan + UBSan.
 
 ### Phase 6 — Two Worlds Connected
 The overworld ↔ maze round trip, and with it a playable core loop.

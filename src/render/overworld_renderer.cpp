@@ -569,7 +569,6 @@ void OverworldRenderer::renderTerrain(const Overworld &world,
   const ViewBounds view = ViewBounds::fromCamera(world, camera, canvas);
   const int x0 = view.startX, y0 = view.startY;
   const int w = view.endX - x0 + 1, h = view.endY - y0 + 1;
-  const uint32_t seed = world.island().seed();
   m_time = time;
   m_world = &world;
   m_yearDay = cal.yearDay();

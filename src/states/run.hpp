@@ -1,26 +1,30 @@
 #pragma once
 
 #include "core/capture.hpp"
+#include "core/rng.hpp"
 #include "entities/player.hpp"
 #include "world/calendar.hpp"
+#include "world/overworld.hpp"
+#include "world/underworld.hpp"
 #include <ctime>
+#include <memory>
 
 // ============================================================================
-// Run — everything that outlives either world
+// Run — everything that outlives a state
 // ============================================================================
-// One run is one life: Day 0 to death. The maze and the overworld are states
-// that come and go; the seed that built them and the player walking through
-// them do not. Application owns the Run and every state borrows it, so a
-// world transition (Phase 6) moves the player by handing over a reference,
-// not by copying an inventory between states.
+// One run is one life: Day 0 to death. The states are only ways of looking at
+// it: MazeState and OverworldState come and go, while the seed, the clock, the
+// player and BOTH WORLDS stay here. Application owns the Run and every state
+// borrows it, so a world transition (Phase 6) destroys a view, never a world -
+// the tree felled on the surface is still felled after a trip below.
 //
 // A state places the player in its world with Player::teleport - it never
 // constructs a fresh Player, which would silently wipe the bag on every
 // world change.
 //
-// The Calendar is the run's one clock (world/calendar.hpp): Day 0 at the
-// start, the score, and the surface's season. Each state advances it one
-// tick per update, so it runs at the same rate in both worlds.
+// WORLDS ARE BUILT ON FIRST USE. Generating both up front would double the
+// startup time for a world the player may not see for hours. Building late
+// changes nothing, because each world is a function of the seed alone.
 // ============================================================================
 struct Run {
   // seed 0 means "pick one from the clock". Resolved here, once, so both
@@ -28,11 +32,43 @@ struct Run {
   explicit Run(unsigned int requestedSeed)
       : seed(requestedSeed != 0 ? requestedSeed
                                 : (unsigned int)std::time(nullptr)),
-        player(Vector2{0.0f, 0.0f}, AreaState::ROOM) {}
+        player(Vector2{0.0f, 0.0f}, AreaState::ROOM), streams(seed) {}
 
   unsigned int seed;
   Player player;
+  // The run's one clock (world/calendar.hpp): the score, and the season.
   Calendar calendar;
+  // One random stream per gameplay system (core/rng.hpp).
+  rng::Streams streams;
+
+  Underworld &underworld() {
+    if (!m_underworld)
+      m_underworld = std::make_unique<Underworld>(seed);
+    return *m_underworld;
+  }
+  Overworld &overworld() {
+    if (!m_overworld)
+      m_overworld = std::make_unique<Overworld>(seed);
+    return *m_overworld;
+  }
+
+  // One tick of run time. Every state calls this exactly once per update, so
+  // the clock runs at one rate in both worlds. Anything that must carry on
+  // whichever world the player is in belongs here, not in a state's update.
+  // `ticks` is only ever above 1 for the debug panel's clock speed.
+  void advance(int ticks = 1) { calendar.advance(ticks); }
+
+  // Swaps in the worlds of another seed, keeping the player and the clock.
+  // Only the surface's debug "new island" button does this. The island is
+  // replaced in place, so the Overworld& that OverworldState holds stays good;
+  // the maze is dropped and rebuilt on next use, so MazeState must not be live.
+  void reseed(unsigned int newSeed) {
+    seed = newSeed;
+    streams = rng::Streams(newSeed);
+    if (m_overworld)
+      *m_overworld = Overworld(newSeed);
+    m_underworld.reset();
+  }
 
   // The clock's half of a state's snapshot - the same in both worlds.
   void snapshotClock(Telemetry &out) const {
@@ -42,4 +78,8 @@ struct Run {
     out.timeOfDay = calendar.timeOfDay();
     out.yearDay = (float)calendar.yearDay();
   }
+
+private:
+  std::unique_ptr<Underworld> m_underworld;
+  std::unique_ptr<Overworld> m_overworld;
 };

@@ -1,11 +1,9 @@
 #include "core/application.hpp"
 #include "core/asset_load.hpp"
 #include "core/grid.hpp"
-#include "dev/debug_log.hpp"
+#include "core/debug_log.hpp"
 #include "items/item_database.hpp"
 #include "items/crafting_system.hpp"
-#include "imgui.h"
-#include "rlImGui.h"
 #include "states/maze_state.hpp"
 #include "states/overworld_state.hpp"
 
@@ -15,8 +13,7 @@ Application::Application(const AppConfig &config)
       m_input(config.input ? config.input : &m_hardwareInput),
       m_capture(config.capture), m_run(config.seed),
       m_uiManager(config.windowW, config.windowH),
-      // The panel needs ImGui, which a headless run never sets up.
-      m_debugOverlay(config.devMode && !config.headless) {
+      m_devPanel(config.devPanel ? config.devPanel : &m_noPanel) {
   // 0. main() has already armed the logger (it logs before we exist).
   // Raylib's own chatter is also tagged "[INFO]", which drowns our messages.
   // Warnings and errors still come through, so real failures (a texture that
@@ -30,7 +27,7 @@ Application::Application(const AppConfig &config)
     debuglog::log("DEV", "clock starts on Day %d, %s", m_run.calendar.day(),
                   seasonId(m_run.calendar.season()));
   }
-  if (m_debugOverlay.isVisible()) {
+  if (config.devPanel) {
     debuglog::log("DEV", "debug tools armed  (F1 toggles the panel)");
   }
   if (m_headless) {
@@ -48,11 +45,6 @@ Application::Application(const AppConfig &config)
   if (!m_headless) {
     SetTargetFPS(60);
   }
-  // Raylib seeds GetRandomValue from the clock at InitWindow. The radiation
-  // flicker and the magic-book roll use it, so pin it to the world seed or
-  // two runs of one seed diverge the first time the lights flicker.
-  SetRandomSeed(m_run.seed);
-
   // 1.5 Set Window Icon
   // The player's sprite facing left: column 0, row 2 (FacingDirection::LEFT).
   Image iconImage =
@@ -63,10 +55,8 @@ Application::Application(const AppConfig &config)
     UnloadImage(iconImage);
   }
 
-  // 2. Initialize ImGui and Textures
-  if (!m_headless) {
-    rlImGuiSetup(true);
-  }
+  // 2. The GL context exists now, so the debug panel can start ImGui
+  m_devPanel->onWindowReady();
 
   // 2.5 Initialize Item Database
   ItemDatabase::init();
@@ -77,10 +67,10 @@ Application::Application(const AppConfig &config)
   const SpawnOverride *start = config.hasSpawnOverride ? &spawn : nullptr;
   if (config.startWorld == StartWorld::OVERWORLD) {
     m_currentState = std::make_unique<OverworldState>(
-        m_run, m_uiManager, m_debugOverlay, m_capture, config.blitScale, start);
+        m_run, m_uiManager, *m_devPanel, m_capture, config.blitScale, start);
   } else {
     m_currentState = std::make_unique<MazeState>(
-        m_run, m_uiManager, m_debugOverlay, m_capture, config.blitScale, start);
+        m_run, m_uiManager, *m_devPanel, m_capture, config.blitScale, start);
   }
   m_currentState->onEnter();
 }
@@ -89,9 +79,7 @@ Application::~Application() {
   if (m_currentState) {
     m_currentState->onExit();
   }
-  if (!m_headless) {
-    rlImGuiShutdown();
-  }
+  m_devPanel->onWindowClosing();
   CloseWindow();
 }
 
@@ -108,13 +96,13 @@ int Application::run(const RunConfig &config) {
     // F1 is deliberately outside InputState: it is a dev-tool switch, not a
     // player action, and a scripted scenario must not be able to reach it.
     if (!m_headless && IsKeyPressed(KEY_F1)) {
-      m_debugOverlay.toggle();
+      m_devPanel->toggle();
     }
 
     InputState in = m_input->sample(tick);
     // A click on the debug panel is the panel's, not the game's. Without this
     // gate a slider drag also placed items and picked up inventory.
-    if (m_debugOverlay.isVisible() && ImGui::GetIO().WantCaptureMouse) {
+    if (m_devPanel->wantsMouse()) {
       in.mouseLeftPressed = false;
       in.mouseRightPressed = false;
     }

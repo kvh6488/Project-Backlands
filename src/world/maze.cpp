@@ -7,7 +7,7 @@
 // ============================================================================
 // Constructor
 // ============================================================================
-Maze::Maze(int width, int height, int cellSize, unsigned int seed)
+Maze::Maze(int width, int height, int cellSize)
     : World(width, height, cellSize), m_nonWallCount(0),
       m_corridorCount(0), m_grid(width * height, CELL_WALL),
       m_visible(width * height, false), m_radiationMap(width * height, 0),
