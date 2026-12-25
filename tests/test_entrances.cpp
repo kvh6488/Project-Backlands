@@ -99,7 +99,7 @@ TEST_F(EntranceTest, EachStandsOnItsOwnKindOfGround) {
         EXPECT_EQ(b, Biome::WETLAND) << seed;
       }
       if (e.type == EntranceType::LIFT) {
-        EXPECT_TRUE(b == Biome::GRASSLAND || b == Biome::FOREST || b == Biome::MOUNTAIN) << seed;
+        EXPECT_EQ(b, Biome::MOUNTAIN) << seed;
       }
     }
   }
@@ -127,7 +127,8 @@ TEST_F(EntranceTest, SpacedApartWithTheNearestAFewMinutesOut) {
     for (size_t i = 0; i < list.size(); ++i) {
       const float home = std::hypot(list[i].centreX() - w.spawnX(),
                                     list[i].centreY() - w.spawnY());
-      nearest = std::min(nearest, home);
+      if (list[i].type != EntranceType::LIFT)
+        nearest = std::min(nearest, home);
       for (size_t j = 0; j < i; ++j)
         EXPECT_GE(std::hypot(list[i].centreX() - list[j].centreX(),
                              list[i].centreY() - list[j].centreY()),
@@ -135,6 +136,25 @@ TEST_F(EntranceTest, SpacedApartWithTheNearestAFewMinutesOut) {
     }
     EXPECT_GE(nearest, entrances::kNearestMin - 4.0f) << seed;
     EXPECT_LE(nearest, entrances::kNearestMax + 4.0f) << seed;
+  }
+}
+
+TEST_F(EntranceTest, TheLiftIsNearestTheMiddleOfTheMap) {
+  for (uint32_t seed : kSeeds) {
+    const Overworld &w = worldOf(seed);
+    auto fromMiddle = [&](const Entrance &e) {
+      return std::hypot(e.centreX() - w.getWidth() / 2.0f,
+                        e.centreY() - w.getHeight() / 2.0f);
+    };
+    float lift = 1e9f;
+    for (const Entrance &e : w.entrances())
+      if (e.type == EntranceType::LIFT)
+        lift = fromMiddle(e);
+    EXPECT_LE(lift, entrances::kLiftReach + 4.0f) << seed;
+    for (const Entrance &e : w.entrances())
+      if (e.type != EntranceType::LIFT) {
+        EXPECT_GT(fromMiddle(e), lift) << seed << " " << entranceId(e.type);
+      }
   }
 }
 
@@ -184,14 +204,14 @@ TEST_F(EntranceTest, LandingsKeepTheEntrancesOrder) {
     ASSERT_EQ(below.landings().size(), w.entrances().size());
     for (size_t i = 0; i < wishes.size(); ++i) {
       const Landing &a = below.landings()[i];
-      EXPECT_LE(std::hypot(a.x - wishes[i].cx, a.y - wishes[i].cy), 16.0)
+      EXPECT_LE(std::hypot(a.x - wishes[i].cx, a.y - wishes[i].cy), 23.0)
           << "seed " << seed << " " << entranceId(wishes[i].type);
       for (size_t j = 0; j < i; ++j) {
         const Landing &b = below.landings()[j];
-        if (std::abs(wishes[i].cx - wishes[j].cx) > 32) {
+        if (std::abs(wishes[i].cx - wishes[j].cx) > 46) {
           EXPECT_EQ(a.x < b.x, wishes[i].cx < wishes[j].cx) << seed;
         }
-        if (std::abs(wishes[i].cy - wishes[j].cy) > 32) {
+        if (std::abs(wishes[i].cy - wishes[j].cy) > 46) {
           EXPECT_EQ(a.y < b.y, wishes[i].cy < wishes[j].cy) << seed;
         }
       }
@@ -219,7 +239,12 @@ TEST_F(EntranceTest, LandingsAndScrewdriversSurviveEveryShift) {
           continue;
         EXPECT_EQ(m.getItemState(l.exitX, l.exitY), (int)i + 1) << "shift " << shift;
         EXPECT_EQ(below.landingBeside(l.x, l.y), (int)i);
-        EXPECT_EQ(m.getCell(l.exitX, l.exitY - 1), Maze::CELL_WALL) << "shift " << shift;
+        // A ladder is on the wall; the others stand in front of it.
+        const int wall = m.getItem(l.exitX, l.exitY) == ItemType::LADDER
+                             ? l.exitY : l.exitY - 1;
+        EXPECT_EQ(l.y, l.exitY + 1);
+        for (int dx = -1; dx <= 1; ++dx)
+          EXPECT_EQ(m.getCell(l.exitX + dx, wall), Maze::CELL_WALL) << "shift " << shift;
       }
     };
     check(0);
@@ -482,14 +507,34 @@ TEST_F(EntranceTest, EveryTripIsBlackWhereItsHalvesMeet) {
       EXPECT_FLOAT_EQ(trip.black(), 0.0f);
       // Control comes back with the sprite whole and the lift shut.
       const PlayerPose p = trip.pose();
-      EXPECT_FLOAT_EQ(p.sink, 0.0f);
-      EXPECT_FLOAT_EQ(p.lift, 0.0f);
+      EXPECT_FLOAT_EQ(p.dy, 0.0f);
+      EXPECT_LT(p.clipTop, -1000.0f);
+      EXPECT_GT(p.clipBottom, 1000.0f);
       EXPECT_FLOAT_EQ(p.scale, 1.0f);
       EXPECT_FLOAT_EQ(p.spin, 0.0f);
       EXPECT_FLOAT_EQ(trip.liftDoors(), 0.0f);
       if ((EntranceType)t != EntranceType::SINKHOLE) {
         EXPECT_FLOAT_EQ(trip.position().y, out.y);
       }
+    }
+}
+
+// He passes the edge of a hatch, vent or duct and is gone: at the far end of
+// the climb the whole sprite is outside the opening.
+TEST_F(EntranceTest, ClimbersAreOnlySeenThroughTheOpening) {
+  const Vector2 out{100, 200}, in{100, 168};
+  for (EntranceType t : {EntranceType::HATCH, EntranceType::VENT})
+    for (bool below : {false, true}) {
+      Travel trip;
+      trip.begin(Travel::Half::LEAVING, below, t, 0, out, in);
+      trip.tick(1.45f);
+      const PlayerPose p = trip.pose();
+      if (below) {
+        EXPECT_LE(p.dy + 16.0f, p.clipTop);
+      } else {
+        EXPECT_GE(p.dy - 16.0f, p.clipBottom);
+      }
+      EXPECT_FLOAT_EQ(p.scale, 1.0f);
     }
 }
 

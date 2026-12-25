@@ -1,10 +1,10 @@
 # Before Day 10 an entrance can be found but not opened, stick or no stick.
 seed 1
 world overworld
-spawn 1236 1739
+spawn 1236 1738
 give STICK
 
-checkpoint far              # 7 tiles off: nothing yet
+checkpoint far              # 6 tiles off: nothing yet
 hold W 60
 wait 5
 checkpoint found            # "I wonder what is down there."

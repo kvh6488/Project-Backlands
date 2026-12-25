@@ -240,6 +240,9 @@ void OverworldState::updateEntrances(const InputState &in) {
 
   if (e.distanceTo(m_world.wrapX(px), m_world.wrapY(py)) > 1)
     return;
+  // A vent's grille and a lift's doors are in the front.
+  if (e.type != EntranceType::HATCH && m_world.wrapY(py) < e.arriveY())
+    return;
   const bool goesIn = e.opened || e.type == EntranceType::LIFT;
   if (!in.interact) {
     const char *what = e.type == EntranceType::HATCH  ? "the hatch"
@@ -348,7 +351,8 @@ void OverworldState::render(const InputState &in) {
   m_stepEffects.collect(m_drawQueue);
   m_itemRenderer.collect(m_world, m_camera, m_canvas, AreaState::ROOM,
                          m_drawQueue);
-  m_entranceRenderer.setLiftDoors(m_travel.entrance(), m_travel.liftDoors());
+  m_entranceRenderer.setInUse(m_travel.active() ? m_travel.entrance() : -1,
+                              m_travel.liftDoors());
   m_entranceRenderer.collect(m_world, m_camera, m_drawQueue);
   m_renderer.setFocus(m_player.getPosition());
   m_renderer.collect(m_world, m_camera, m_canvas, m_run.calendar, m_drawQueue);

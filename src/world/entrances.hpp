@@ -19,6 +19,9 @@
 //      one real terrain sample. If nothing fits, the distance rules relax a
 //      step rather than the entrance going missing.
 //
+//      The lift is on a mountain near the middle of the map, and no other
+//      entrance is nearer to it.
+//
 //   2. WHERE IN THE MAZE? mazeCellUnder scales the box around the eligible
 //      land onto the maze's grid. Both axes are scaled by monotonic
 //      functions, so west stays west and north stays north. Underworld then
@@ -43,7 +46,7 @@ constexpr Footprint footprintOf(EntranceType t) {
   switch (t) {
   case EntranceType::HATCH: return {2, 2, true};
   case EntranceType::VENT: return {1, 1, true};
-  case EntranceType::LIFT: return {3, 1, true};
+  case EntranceType::LIFT: return {5, 1, true}; // the rock it is set in
   default: return {3, 3, false};
   }
 }
@@ -88,9 +91,11 @@ namespace entrances {
 inline constexpr int kMinCount = 4, kMaxCount = 6;
 inline constexpr int kOceanMargin = 50;     // tiles of land to the sea
 inline constexpr int kMinSpacing = 500;     // tiles between any two
-inline constexpr int kNearestMin = 700;     // the nearest one to the spawn is
-inline constexpr int kNearestMax = 1000;    // between these many tiles away
+// The nearest one to the spawn is between these many tiles away. The lift is
+// left out of this: the spawn is itself near the middle of the map.
+inline constexpr int kNearestMin = 700, kNearestMax = 1000;
 inline constexpr float kCoastalKeep = 0.25f; // coastal ground is less common
+inline constexpr float kLiftReach = 300.0f; // the lift, from the map's middle
 inline constexpr int kDiscoverReach = 5;    // tiles
 inline constexpr int kClearance = 2;        // tiles around it kept free of props
 inline constexpr int kClearanceBelow = 6;   // and this many below it

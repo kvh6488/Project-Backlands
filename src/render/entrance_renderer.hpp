@@ -30,10 +30,11 @@ public:
 
   void loadTextures();
 
-  // How far open lift `index` is, 0 to 1. Every other lift is shut.
-  void setLiftDoors(int index, float open) {
-    m_movingLift = index;
-    m_doorsOpen = open;
+  // The entrance the player is going through, or -1, and if it is a lift how
+  // far open its doors are, 0 to 1. Set before collect().
+  void setInUse(int index, float liftDoors) {
+    m_inUse = index;
+    m_doorsOpen = liftDoors;
   }
 
   // The surface: the flat ones now, inside BeginMode2D...
@@ -49,12 +50,12 @@ public:
 
 private:
   enum Part { WHOLE, LIFT_CABIN, LIFT_DOORS };
-  void drawLiftDoors(Rectangle portal, int index) const;
+  void drawLiftDoors(Rectangle frame, Rectangle hole, int index) const;
   // `src` centred on a footprint `w` tiles wide, standing on row `bottomY`.
   static Rectangle standing(Rectangle src, int x, int bottomY, int w);
 
   Texture2D m_sheet{};
-  int m_movingLift = -1;
+  int m_inUse = -1;
   float m_doorsOpen = 0.0f;
   // Bound by collect(); exactly one is set.
   const Overworld *m_above = nullptr;

@@ -16,12 +16,12 @@
 //
 // Everything is computed from `t` alone - keyframes, not simulation - so it
 // is deterministic and can be tested without a window. The poses bend the
-// ordinary walk frames (sink into the ground, shrink, lie flat); there is no
+// ordinary walk frames (slide past an opening's edge, shrink, lie flat); there is no
 // climbing art.
 //
 //            LEAVING above          ARRIVING below
 //   hatch    step on, sink          down the ladder, step off
-//   vent     step in behind it      down the duct, step off
+//   vent     step in, sink          into the duct's mouth, step off
 //   lift     doors, walk in, doors  doors, walk out, doors
 //   sinkhole shrink and spin        drop, lie a moment, get up
 // and the first three run the other way for the trip up.
@@ -93,18 +93,33 @@ public:
     if (m_type == EntranceType::SINKHOLE) {
       if (m_half == Half::LEAVING) {
         const float u = seg(0.25f, 1.0f);
-        p.scale = 1.0f - 0.85f * u;
+        p.scale = 1.0f - 0.35f * u;
         p.spin = 540.0f * u;
       } else {
         // Accelerating, as a fall does; flat on landing, then up.
-        const float u = seg(0.15f, 0.55f);
-        p.lift = kDropPx * (1.0f - u * u);
+        const float u = seg(0.2f, 0.5f);
+        p.dy = -kDropPx * (1.0f - u * u);
         p.spin = m_t < 1.3f ? 90.0f : 0.0f;
       }
-    } else if (m_type == EntranceType::HATCH && !m_below) {
-      p.sink = climb();
-    } else if (m_type != EntranceType::LIFT && m_below) {
-      p.lift = kLadderPx * climb();
+      return p;
+    }
+    const float u = climb();
+    if (m_type == EntranceType::LIFT || u <= 0.0f)
+      return p;
+    // Down into the ground above, up out of the room below; either way he is
+    // only seen through the opening.
+    if (m_type == EntranceType::HATCH) {
+      p.dy = m_below ? -kLadderPx * u : (kHatchRim + 16.0f) * u;
+      if (m_below)
+        p.clipTop = kLadderTop;
+      else
+        p.clipBottom = kHatchRim;
+    } else {
+      p.dy = m_below ? (kDuctLintel - 16.0f) * u : (kVentSill + 16.0f) * u;
+      if (m_below)
+        p.clipTop = kDuctLintel;
+      else
+        p.clipBottom = kVentSill;
     }
     return p;
   }
@@ -126,8 +141,15 @@ public:
   }
 
 private:
-  static constexpr float kLadderPx = 72.0f; // up the wall face, out of sight
-  static constexpr float kDropPx = 420.0f;
+  static constexpr float kLadderPx = 64.0f; // from its foot to clear of the wall's top
+  static constexpr float kDropPx = 90.0f;   // about the height of the wall
+  // Where each opening's edge is on assets/entrances.png, in canvas px from
+  // the inside point (the middle of a hatch; the middle of the cell a duct
+  // or vent stands on, or of the wall cell a ladder leans on). See tools/build_entrances_sheet.py.
+  static constexpr float kHatchRim = 22.0f;    // the front kerb: art row 27
+  static constexpr float kVentSill = 12.0f;    // art row 30 of 32
+  static constexpr float kDuctLintel = -18.0f; // art row 31 of 48
+  static constexpr float kLadderTop = -48.0f;   // the top of the wall
 
   // 0 before a, 1 after b, straight between.
   float seg(float a, float b) const {

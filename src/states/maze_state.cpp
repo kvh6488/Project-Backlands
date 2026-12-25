@@ -143,6 +143,12 @@ void MazeState::update(float dt, const InputState &in) {
 
   int playerGridX = m_maze.toGridX(m_player.getPosition().x);
   int playerGridY = m_maze.toGridY(m_player.getPosition().y);
+  if (m_travel.active()) {
+    // On a ladder he is over a wall cell; he still sees the room below him.
+    const Landing &l = m_underworld.landings()[m_travel.entrance()];
+    playerGridX = l.x;
+    playerGridY = l.y;
+  }
 
   m_maze.updateVisibility(playerGridX, playerGridY, m_player.getAreaState());
 
@@ -609,7 +615,8 @@ void MazeState::render(const InputState &in) {
   m_playerRenderer.collect(m_player, m_drawQueue);
   m_itemRenderer.collect(m_maze, m_camera, m_canvas, m_player.getAreaState(),
                          m_drawQueue);
-  m_entranceRenderer.setLiftDoors(m_travel.entrance(), m_travel.liftDoors());
+  m_entranceRenderer.setInUse(m_travel.active() ? m_travel.entrance() : -1,
+                              m_travel.liftDoors());
   m_entranceRenderer.collect(m_underworld, m_camera, m_player.getAreaState(),
                              m_drawQueue);
   m_drawQueue.flush();

@@ -1,6 +1,7 @@
 #include "render/player_renderer.hpp"
 #include "core/asset_load.hpp"
 #include "core/grid.hpp"
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 
@@ -82,19 +83,23 @@ void PlayerRenderer::drawQueued(int, int) const {
   Rectangle source = grid::srcTile(m_currentFrame, row);
   Rectangle dest = destFor(player, m_currentFrame);
 
-  // The pose. Sinking cuts whole art pixels off the feet and lowers the rest
-  // by as much, so the cut edge stays level with the ground.
-  const float cut = std::round(source.height * m_pose.sink);
-  source.height -= cut;
+  // The pose. Whatever is outside the clip rows is cut off in whole art
+  // pixels; the rest stays where it was. Clipping goes with neither scale nor
+  // spin: no trip uses both.
+  const float s = grid::WORLD_SCALE;
+  const float dy = std::round(m_pose.dy);
+  const float top = dy - dest.height / 2.0f, bottom = dy + dest.height / 2.0f;
+  const float cutTop = std::max(0.0f, std::round((m_pose.clipTop - top) / s));
+  const float cutBottom = std::max(0.0f, std::round((bottom - m_pose.clipBottom) / s));
+  source.y += cutTop;
+  source.height -= cutTop + cutBottom;
   if (source.height <= 0.0f)
     return;
-  dest.y += cut * grid::WORLD_SCALE - std::round(m_pose.lift);
-  dest.height -= cut * grid::WORLD_SCALE;
+  dest.y += dy + cutTop * s;
   dest.width *= m_pose.scale;
-  dest.height *= m_pose.scale;
+  dest.height = source.height * s * m_pose.scale;
   // Turn about the middle of the uncut sprite.
-  Vector2 origin = {dest.width / 2.0f,
-                    grid::CELL * m_pose.scale / 2.0f};
+  Vector2 origin = {dest.width / 2.0f, grid::CELL * m_pose.scale / 2.0f};
 
   DrawTexturePro(m_playerTexture, source, dest, origin, m_pose.spin, WHITE);
 }

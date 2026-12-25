@@ -1,7 +1,7 @@
 # Down a ventilation stack with the screwdriver, which is kept, and back up.
 seed 1
 world overworld
-spawn 2116 2797
+spawn 2764 2373
 day 10
 give SCREWDRIVER
 

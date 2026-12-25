@@ -1,7 +1,7 @@
 # The lift down and up: it needs nothing. Doors open, walk in, turn, shut.
 seed 1
 world overworld
-spawn 2764 2373
+spawn 1980 2293
 day 10
 
 checkpoint shut

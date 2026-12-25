@@ -48,7 +48,8 @@ void EntranceRenderer::collect(const Overworld &world, const Camera2D &camera,
     int x = e.x, y = e.y;
     world.nearestImage(camera.target, x, y);
     if (e.type == EntranceType::VENT) {
-      queue.push((y + 1) * grid::CELL, *this, i, WHOLE);
+      // Whoever is climbing in stands in its mouth, so in front of it.
+      queue.push((i == m_inUse ? y : y + 1) * grid::CELL, *this, i, WHOLE);
     } else if (e.type == EntranceType::LIFT) {
       queue.push(y * grid::CELL, *this, i, LIFT_CABIN);
       queue.push((y + 1) * grid::CELL, *this, i, LIFT_DOORS);
@@ -67,7 +68,8 @@ void EntranceRenderer::collect(const Underworld &below, const Camera2D &camera,
     if (list[i].exitX < 0)
       continue;
     int x = list[i].exitX, y = list[i].exitY;
-    if (!isCellRenderable(maze, x, y, state))
+    // By the cell in front of it: a ladder's own cell is wall.
+    if (!isCellRenderable(maze, list[i].x, list[i].y, state))
       continue;
     const bool lift = maze.getItem(x, y) == ItemType::LIFT_DOOR;
     maze.nearestImage(camera.target, x, y);
@@ -82,9 +84,9 @@ void EntranceRenderer::collect(const Underworld &below, const Camera2D &camera,
   }
 }
 
-void EntranceRenderer::drawLiftDoors(Rectangle portal, int index) const {
-  const Rectangle hole = entsprite::kLiftDoorway;
-  const float open = index == m_movingLift ? m_doorsOpen : 0.0f;
+void EntranceRenderer::drawLiftDoors(Rectangle frame, Rectangle hole,
+                                     int index) const {
+  const float open = index == m_inUse ? m_doorsOpen : 0.0f;
   // Each leaf slides into its jamb, on whole art pixels: what is past the
   // edge of the doorway is cut from the leaf's far side.
   const float gone = std::round(open * hole.width / 2.0f);
@@ -96,11 +98,11 @@ void EntranceRenderer::drawLiftDoors(Rectangle portal, int index) const {
   l.x += gone;
   l.width = r.width = shown;
   DrawTexturePro(m_sheet, l,
-                 grid::destFor(l, portal.x + hole.x * s, portal.y + hole.y * s),
+                 grid::destFor(l, frame.x + hole.x * s, frame.y + hole.y * s),
                  {0, 0}, 0.0f, WHITE);
   DrawTexturePro(m_sheet, r,
-                 grid::destFor(r, portal.x + (hole.x + hole.width - shown) * s,
-                               portal.y + hole.y * s),
+                 grid::destFor(r, frame.x + (hole.x + hole.width - shown) * s,
+                               frame.y + hole.y * s),
                  {0, 0}, 0.0f, WHITE);
 }
 
@@ -111,7 +113,7 @@ void EntranceRenderer::drawQueued(int index, int part) const {
     const Footprint f = footprintOf(e.type);
     int x = e.x, y = e.y;
     m_above->nearestImage(m_camera.target, x, y);
-    src = part != WHOLE ? entsprite::kLiftHouse
+    src = part != WHOLE ? entsprite::kLiftMound
           : e.opened    ? entsprite::kVentOpen
                         : entsprite::kVentShut;
     dest = standing(src, x, y + f.h - 1, f.w);
@@ -119,15 +121,20 @@ void EntranceRenderer::drawQueued(int index, int part) const {
     const Maze &maze = m_below->maze();
     const Landing &l = m_below->landings()[index];
     int x = l.exitX, y = l.exitY;
-    const bool duct = maze.getItem(x, y) == ItemType::VENT_DUCT;
+    const ItemType item = maze.getItem(x, y);
+    const bool duct = item == ItemType::VENT_DUCT;
     maze.nearestImage(m_camera.target, x, y);
     src = part != WHOLE ? entsprite::kLiftPortal
           : duct        ? entsprite::kDuct
                         : entsprite::kLadder;
     dest = part != WHOLE ? standing(src, x - 1, y, 3) : standing(src, x, y, 1);
+    if (item == ItemType::LADDER)
+      dest.y += entsprite::kLadderFeet * grid::WORLD_SCALE;
   }
   if (part == LIFT_DOORS)
-    drawLiftDoors(dest, index);
+    drawLiftDoors(dest,
+                  m_above ? entsprite::kMoundDoorway : entsprite::kPortalDoorway,
+                  index);
   else
     DrawTexturePro(m_sheet, src, dest, {0, 0}, 0.0f, WHITE);
 }

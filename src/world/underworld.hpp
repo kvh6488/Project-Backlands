@@ -30,7 +30,9 @@
 // ============================================================================
 struct Landing {
   int x, y;                   // the cell the player arrives on
-  int exitX = -1, exitY = -1; // the fixture leading up; -1 for a sinkhole
+  // The fixture leading up; -1 for a sinkhole. A duct or lift stands on the
+  // floor against the wall, a ladder leans on the wall cell itself.
+  int exitX = -1, exitY = -1;
 };
 
 class Underworld {

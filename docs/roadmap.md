@@ -189,12 +189,13 @@ The overworld ↔ maze round trip, and with it a playable core loop. Entrance ru
 |---|---|---|---|---|
 | **Hatch** | Any eligible land | Pried with a stick, which leaves the bag and props it open; costs stamina, never fails if there is enough | Ladder, if it was opened from above; else it must be pushed | Shut by snow and flood |
 | **Ventilation stack** | Any eligible land | Needs the screwdriver, which is kept | Freely, if it was opened from above; else the screwdriver and a push | Shut by snow and flood |
-| **Freight lift** | Commonly higher ground: grassland, forest, mountain. Never coastal | Opens freely; needs power once power exists | Opens freely, until power | Immune |
+| **Freight lift** | Mountain only, near the middle of the map | Opens freely; needs power once power exists | Opens freely, until power | Immune |
 | **Sinkhole** | Wetland only | Walk in and fall; costs health | One-way: no way up | Not affected |
 
 - **Count.** 4–6 per run. Four means one of each; a fifth and sixth are always hatches. On about 1 island in 25 all the wetland is within 700 tiles of the spawn, and an extra hatch replaces the sinkhole.
 - **Eligible land** is at least 50 tiles from the ocean and never beach; coastal ground is allowed but less common. Measured: 85–87 % of land on six seeds, and all 30 seeds tried have eligible wetland for the sinkhole.
-- **Spacing.** At least 500 tiles apart, with no rule per quarter. The nearest to the spawn is 700–1,000 tiles away (3–4 minutes' walk).
+- **The lift is central.** It stands on a mountain within 300 tiles of the middle of the map, set into boulders, and no other entrance is nearer the middle. It is exempt from the spawn distance below.
+- **Spacing.** At least 500 tiles apart, with no rule per quarter. The nearest to the spawn, lift aside, is 700–1,000 tiles away (3–4 minutes' walk).
 - **Where they lead.** Position is kept: an entrance's place on the island decides its room, so north-west above is north-west below. The link is by relative position, not true overlap. Landing rooms are ordinary rooms and permanent; a maze shift only changes the routes between them.
 
 **Discovery and Day 10**

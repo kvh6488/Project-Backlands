@@ -82,7 +82,9 @@ void Underworld::placeLanding(const LandingWish &wish) {
     // Along the top wall, from the middle outwards.
     for (int i = 0; i < 2 * r.width; ++i) {
       const int x = mx + (i % 2 ? (i + 1) / 2 : -(i / 2)), y = r.y;
-      bool fits = true;
+      // Wall on either side too, or it would stand out into a merged room.
+      bool fits = m_maze.getCell(x - half - 1, y - 1) == Maze::CELL_WALL &&
+                  m_maze.getCell(x + half + 1, y - 1) == Maze::CELL_WALL;
       for (int dx = -half; dx <= half && fits; ++dx)
         fits = holds(r, x + dx, y) && free(x + dx, y) && free(x + dx, y + 1) &&
                m_maze.getCell(x + dx, y - 1) == Maze::CELL_WALL &&
@@ -92,10 +94,11 @@ void Underworld::placeLanding(const LandingWish &wish) {
       const ItemType fixture = wish.type == EntranceType::HATCH  ? ItemType::LADDER
                                : wish.type == EntranceType::VENT ? ItemType::VENT_DUCT
                                                                  : ItemType::LIFT_DOOR;
+      const int exitY = fixture == ItemType::LADDER ? y - 1 : y;
       for (int dx = -half; dx <= half; ++dx)
-        m_maze.setItem(x + dx, y, fixture);
-      m_maze.setItemState(x, y, (int)m_landings.size() + 1);
-      m_landings.push_back({x, y + 1, x, y});
+        m_maze.setItem(x + dx, exitY, fixture);
+      m_maze.setItemState(x, exitY, (int)m_landings.size() + 1);
+      m_landings.push_back({x, exitY + 1, x, exitY});
       return;
     }
   }

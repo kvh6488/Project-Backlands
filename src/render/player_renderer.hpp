@@ -7,8 +7,10 @@
 // How a trip through an entrance bends the ordinary sprite (states/travel.hpp).
 // The default leaves it as it is.
 struct PlayerPose {
-  float sink = 0.0f;  // share of the sprite below ground, cut off at the feet
-  float lift = 0.0f;  // canvas px above where the player stands
+  float dy = 0.0f;    // canvas px below where the player stands (above if < 0)
+  // Rows of canvas, measured like dy from the player's position, outside
+  // which nothing is drawn: the edges of the hole he is passing through.
+  float clipTop = -1e6f, clipBottom = 1e6f;
   float scale = 1.0f; // the one break of the 2x rule: a figure falling away
   float spin = 0.0f;  // degrees
 };

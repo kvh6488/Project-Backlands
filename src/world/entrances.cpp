@@ -88,7 +88,7 @@ bool groundSuits(const Island &island, EntranceType type, int x, int y) {
     suits = b == Biome::WETLAND;
     break;
   case EntranceType::LIFT:
-    suits = b == Biome::GRASSLAND || b == Biome::FOREST || b == Biome::MOUNTAIN;
+    suits = b == Biome::MOUNTAIN;
     break;
   default:
     suits = !isWater(b) && b != Biome::BEACH;
@@ -116,13 +116,18 @@ std::vector<Entrance> place(const Island &island) {
   for (size_t i = cells.size(); i > 1; --i)
     std::swap(cells[i - 1], cells[gen() % i]);
 
-  // The hatch comes first among the ring rules because it is the usual early
-  // entrance; the sinkhole before it because wetland is scarce.
-  std::vector<EntranceType> wanted = {EntranceType::SINKHOLE, EntranceType::HATCH,
-                                      EntranceType::LIFT, EntranceType::VENT};
+  // The sinkhole first, because wetland is scarce. Then the lift, nearer the
+  // middle of the map than the sinkhole, and the rest farther out than the
+  // lift: that is what makes it the nearest of them all.
+  std::vector<EntranceType> wanted = {EntranceType::SINKHOLE, EntranceType::LIFT,
+                                      EntranceType::HATCH, EntranceType::VENT};
   const int count = rng::range(gen, kMinCount, kMaxCount);
   while ((int)wanted.size() < count)
     wanted.push_back(EntranceType::HATCH);
+
+  const float middle = map.n * IslandConfig::kCoarse / 2.0f;
+  float liftFromMiddle = 0.0f;     // everything after the lift is farther
+  float nearestToMiddle = kLiftReach; // and the lift nearer than this
 
   std::vector<Entrance> out;
   bool needNearest = true; // the first hatch is the one near the spawn
@@ -140,7 +145,11 @@ std::vector<Entrance> place(const Island &island) {
         const int x = (c % map.n) * k + k / 2, y = (c / map.n) * k + k / 2;
         const float home = std::hypot((float)(x - island.spawnX()),
                                       (float)(y - island.spawnY()));
-        if (home < rules.nearestMin || (nearest && home > rules.nearestMax))
+        if ((type != EntranceType::LIFT && home < rules.nearestMin) || (nearest && home > rules.nearestMax))
+          continue;
+        const float centre = std::hypot(x - middle, y - middle);
+        if (type == EntranceType::LIFT ? centre >= nearestToMiddle
+                                       : centre <= liftFromMiddle)
           continue;
         if (std::any_of(out.begin(), out.end(), [&](const Entrance &e) {
               return std::hypot(e.centreX() - x, e.centreY() - y) < rules.spacing;
@@ -148,17 +157,19 @@ std::vector<Entrance> place(const Island &island) {
           continue;
         if (rules.avoidStrips && aboveShiftingStrip(land, x, y))
           continue;
-        // Both preferences are a per-cell coin, so they do not depend on how
-        // many cells were tried before this one.
-        const float coin = noise::unit(x, y, island.seed() ^ (0xe17a9cu + (uint32_t)type));
-        if (type == EntranceType::LIFT && coin > map.height[c] / 0.35f)
-          continue; // likelier the higher it stands
         if (!groundSuits(island, type, x, y))
           continue;
-        if (island.sample(x, y).biome == Biome::COASTAL && coin > kCoastalKeep)
+        // A per-cell coin, so it does not depend on how many cells were tried
+        // before this one.
+        if (island.sample(x, y).biome == Biome::COASTAL &&
+            noise::unit(x, y, island.seed() ^ (0xe17a9cu + (uint32_t)type)) > kCoastalKeep)
           continue;
         const Footprint f = footprintOf(type);
         out.push_back({type, x - f.w / 2, y - f.h / 2});
+        // A few tiles of slack: a footprint's middle is not its cell's.
+        if (type == EntranceType::LIFT)
+          liftFromMiddle = centre + 4.0f;
+        nearestToMiddle = std::min(nearestToMiddle, centre - 4.0f);
         placed = true;
         break;
       }

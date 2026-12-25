@@ -3,7 +3,7 @@
 # on the surface, where the hatch has fallen shut again and wants a stick.
 seed 1
 world maze
-spawn 28 62
+spawn 35 57
 day 10
 
 checkpoint shut

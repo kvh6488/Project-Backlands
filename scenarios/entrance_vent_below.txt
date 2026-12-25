@@ -1,7 +1,7 @@
 # A vent never opened from above cannot be left by without the screwdriver.
 seed 1
 world maze
-spawn 120 130
+spawn 212 96
 day 10
 
 press O

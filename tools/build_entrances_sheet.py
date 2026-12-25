@@ -5,10 +5,11 @@ items that open them.
 Usage:
     python tools/build_entrances_sheet.py [--packs "../Asset packs"]
 
-From the packs: the lift (portal and sliding doors) and the ladder are from
-Backrooms Lvl1, the screwdriver from Backrooms Items. No pack has a hatch, a
-sinkhole, a ventilation stack or a plain stick, so those are drawn here, in
-master-palette colours, at 16 art px per cell like everything else.
+From the packs: the lift (portal and sliding doors) is from Backrooms Lvl1,
+the screwdriver from Backrooms Items, and the rocks round the lift are the
+Pixel Crawler boulders the overworld's mountains already use. The hatch,
+sinkhole, vent, ladder and stick are drawn here, in master-palette colours, at
+16 art px per cell like everything else.
 
 The frame rectangles are in FRAMES below; src/render/entrance_sprites.hpp
 holds the same numbers. Everything is quantized to the palette on the way out.
@@ -19,11 +20,11 @@ import argparse
 import math
 import os
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from quantize import ROOT, load_palette, quantize
 
-SIZE = (288, 128)
+SIZE = (288, 160)
 # name: (x, y, w, h) in art px. Keep in step with entrance_sprites.hpp.
 FRAMES = {
     "STICK": (0, 0, 16, 16),
@@ -35,9 +36,9 @@ FRAMES = {
     "SINKHOLE_OPEN": (112, 16, 48, 48),
     "VENT_SHUT": (0, 48, 16, 32),
     "VENT_OPEN": (16, 48, 16, 32),
-    "LADDER": (0, 80, 16, 48),
+    "LADDER": (0, 80, 16, 36),
     "DUCT": (16, 80, 16, 48),
-    "LIFT_HOUSE": (160, 16, 48, 64),
+    "LIFT_MOUND": (32, 80, 80, 80),
     "LIFT_PORTAL": (208, 16, 48, 64),
     "LIFT_DOOR_L": (256, 16, 16, 32),
     "LIFT_DOOR_R": (272, 16, 16, 32),
@@ -84,78 +85,90 @@ def hash01(x, y, s=0):
 
 def concrete_rim(img, y0):
     """The square kerb a hatch sits in: lit from above, a dark front face."""
-    rect(img, 1, y0, 30, 30, N[1])
-    rect(img, 2, y0 + 1, 29, 27, N[4])
-    rect(img, 2, y0 + 1, 29, y0 + 1, N[5])
-    rect(img, 2, 28, 29, 29, N[2])
-    for x in range(2, 30):
+    rect(img, 3, y0, 28, 30, N[1])
+    rect(img, 4, y0 + 1, 27, 28, N[4])
+    rect(img, 4, y0 + 1, 27, y0 + 1, N[5])
+    rect(img, 4, 28, 27, 29, N[2])
+    for x in range(4, 28):
         for y in range(y0 + 2, 28):
             if hash01(x, y) < 0.10:
                 dots(img, [(x, y)], N[3])
     # Grass creeping over it.
-    dots(img, [(1, 29), (2, 30), (2, 29), (3, 30), (28, 30), (29, 29), (30, 28), (30, 30), (1, 14), (2, 15)], GR[1])
-    dots(img, [(1, 28), (3, 29), (29, 30), (30, 29), (1, 15)], GR[3])
+    dots(img, [(3, 29), (4, 30), (4, 29), (5, 30), (26, 30), (27, 29), (28, 28), (28, 30), (3, 16), (4, 17)], GR[1])
+    dots(img, [(3, 28), (5, 29), (27, 30), (28, 29), (3, 17)], GR[3])
 
 
 def hatch_shut():
     img = canvas("HATCH_SHUT")
-    concrete_rim(img, 2)
-    rect(img, 5, 5, 26, 25, G[0])
-    rect(img, 6, 6, 25, 24, G[6])
-    rect(img, 6, 6, 25, 6, G[8])
-    rect(img, 6, 6, 6, 24, G[7])
-    rect(img, 6, 23, 25, 24, G[3])
+    concrete_rim(img, 6)
+    rect(img, 6, 9, 25, 26, G[0])
+    rect(img, 7, 10, 24, 25, G[6])
+    rect(img, 7, 10, 24, 10, G[8])
+    rect(img, 7, 10, 7, 25, G[7])
+    rect(img, 7, 24, 24, 25, G[3])
     # Two pressed ribs, rivets, rust, hinges at the back, a ring handle.
-    for y in (11, 17):
-        rect(img, 9, y, 22, y, G[3])
-        rect(img, 9, y + 1, 22, y + 1, G[7])
-    dots(img, [(8, 8), (23, 8), (8, 21), (23, 21)], G[8])
-    dots(img, [(10, 14), (11, 15), (20, 9), (21, 9), (21, 10), (12, 21), (13, 21), (7, 19)], BR[5])
-    dots(img, [(11, 14), (20, 10), (13, 22), (7, 20)], BR[3])
-    rect(img, 9, 4, 12, 6, G[2])
-    rect(img, 19, 4, 22, 6, G[2])
-    rect(img, 13, 20, 18, 20, G[0])
-    dots(img, [(13, 21), (18, 21)], G[0])
-    rect(img, 14, 21, 17, 21, N[6])
+    for y in (14, 18):
+        rect(img, 10, y, 21, y, G[3])
+        rect(img, 10, y + 1, 21, y + 1, G[7])
+    dots(img, [(9, 12), (22, 12), (9, 22), (22, 22)], G[8])
+    dots(img, [(11, 16), (12, 17), (19, 12), (20, 12), (20, 13), (12, 22), (8, 20)], BR[5])
+    dots(img, [(12, 16), (19, 13), (13, 22), (8, 21)], BR[3])
+    rect(img, 9, 8, 12, 10, G[2])
+    rect(img, 19, 8, 22, 10, G[2])
+    rect(img, 13, 21, 18, 21, G[0])
+    dots(img, [(13, 22), (18, 22)], G[0])
+    rect(img, 14, 22, 17, 22, N[6])
     return img
 
 
 def hatch_open():
+    """The shaft runs to row 26: the player sinks out of sight behind the
+    front kerb there (Travel's kHatchRim)."""
     img = canvas("HATCH_OPEN")
-    concrete_rim(img, 8)
-    # The shaft, with the first rungs catching the light.
-    rect(img, 5, 11, 26, 26, N[0])
-    rect(img, 6, 11, 25, 12, G[0])
-    rect(img, 11, 13, 12, 26, G[3])
-    rect(img, 19, 13, 20, 26, G[3])
-    for i, y in enumerate((24, 20, 16)):
+    concrete_rim(img, 10)
+    rect(img, 6, 13, 25, 26, N[0])
+    rect(img, 7, 13, 24, 14, G[0])
+    rect(img, 11, 15, 12, 26, G[3])
+    rect(img, 19, 15, 20, 26, G[3])
+    for i, y in enumerate((25, 21, 17)):
         rect(img, 13, y, 18, y, (G[7], G[6], G[3])[i])
     # The lid, stood up on its hinges at the back.
-    rect(img, 5, 0, 26, 11, G[0])
-    rect(img, 6, 1, 25, 10, G[3])
-    rect(img, 6, 1, 25, 1, G[7])
-    rect(img, 8, 4, 23, 4, G[2])
-    rect(img, 8, 7, 23, 7, G[2])
-    dots(img, [(9, 9), (10, 9), (21, 3), (22, 3)], BR[3])
-    # The stick that holds it.
-    line(img, 24, 25, 22, 5, BR[0])
-    line(img, 23, 25, 21, 5, BR[7])
-    line(img, 25, 25, 23, 5, BR[3])
+    rect(img, 6, 2, 25, 13, G[0])
+    rect(img, 7, 3, 24, 12, G[3])
+    rect(img, 7, 3, 24, 3, G[7])
+    rect(img, 9, 6, 22, 6, G[2])
+    rect(img, 9, 9, 22, 9, G[2])
+    dots(img, [(9, 11), (10, 11), (12, 5), (13, 5)], BR[3])
+    # The stick that holds it: solid, foot on the front kerb, head on the lid.
+    for y in range(5, 29):
+        x = round(23 + 3 * (y - 5) / 23)
+        dots(img, [(x - 1, y)], BR[4])
+        dots(img, [(x, y)], BR[3])
+        dots(img, [(x + 1, y)], BR[1])
+    dots(img, [(22, 5), (23, 5)], BR[6])
+    rect(img, 25, 29, 27, 29, BR[0])
     return img
 
 
 def sinkhole(is_open):
     img = canvas("SINKHOLE_OPEN" if is_open else "SINKHOLE_SHUT")
     cx, cy = 23.5, 24.0
+    WALL = 9
+
+    def edge(x, y):
+        """Distance from the middle, bent so that a circle comes out ragged."""
+        dx, dy = x - cx, (y - cy) * 1.18
+        a = math.atan2(dy, dx)
+        return math.hypot(dx, dy) + 1.3 * math.sin(3 * a + 0.7) + 0.9 * math.sin(5 * a + 2.1) + 0.6 * math.sin(9 * a)
+
     for y in range(48):
         for x in range(48):
-            dx, dy = x - cx, (y - cy) * 1.18
-            a = math.atan2(dy, dx)
-            r = math.hypot(dx, dy)
-            wob = 1.3 * math.sin(3 * a + 0.7) + 0.9 * math.sin(5 * a + 2.1) + 0.6 * math.sin(9 * a)
-            d = r + wob + (hash01(x, y) - 0.5) * 1.4
+            d = edge(x, y) + (hash01(x, y) - 0.5) * 1.4
             if is_open:
-                # Crumbling turf, a lit far wall under the top edge, then dark.
+                # Crumbling turf, then the wall, then dark. Looking down at a
+                # hole, you see its far wall for WALL px below the edge: every
+                # pixel whose edge is that close above it. That runs out at
+                # the sides by itself, where the edge turns away.
                 if d > 22:
                     continue
                 if d > 20:
@@ -163,12 +176,10 @@ def sinkhole(is_open):
                 elif d > 18:
                     c = Y[1]
                 else:
-                    depth = (18 - d) + (0 if dy < 0 else 6)
-                    far = dy < -4 and d > 9
-                    c = BR[2] if far and depth < 3 else BR[1] if far and depth < 6 else \
-                        BR[0] if far and depth < 9 else N[0]
-                    if c == N[0] and d > 15 and dy < 6:
-                        c = BR[0]
+                    down = next((k for k in range(1, WALL + 1) if edge(x, y - k) > 18), WALL + 1)
+                    if down <= WALL:
+                        down += round((hash01(x, y, 7) - 0.5) * 1.6)
+                    c = BR[2] if down <= 3 else BR[1] if down <= 6 else BR[0] if down <= WALL else N[0]
             else:
                 if d > 21:
                     continue
@@ -206,30 +217,43 @@ def pipe(img, x0, x1, y0, y1):
 
 
 def vent(is_open):
+    """A pipe out of the ground with a grille in its front. The opening is
+    rows 13-29 (Travel's kVentSill), wide enough to climb into."""
     img = canvas("VENT_OPEN" if is_open else "VENT_SHUT")
-    rect(img, 1, 28, 14, 31, N[2])       # concrete foot
-    rect(img, 1, 28, 14, 28, N[5])
-    pipe(img, 2, 13, 8, 28)
-    rect(img, 0, 2, 15, 7, G[0])         # rain cap
-    rect(img, 1, 3, 14, 6, G[6])
-    rect(img, 1, 3, 14, 3, G[8])
-    rect(img, 1, 6, 14, 6, G[3])
+    pipe(img, 1, 14, 7, 30)
+    rect(img, 1, 31, 14, 31, G[0])
+    rect(img, 0, 1, 15, 7, G[0])         # rain cap
+    rect(img, 1, 2, 14, 6, G[6])
+    rect(img, 1, 2, 14, 2, G[8])
+    rect(img, 1, 5, 14, 6, G[3])
+    rect(img, 1, 10, 14, 10, G[0])       # the seam the cap is bolted on at
     if is_open:
-        rect(img, 4, 12, 11, 25, N[0])
-        rect(img, 4, 12, 11, 12, G[0])
-        # The cover, leaning against the foot.
-        rect(img, 9, 23, 15, 31, G[0])
-        rect(img, 10, 24, 14, 30, G[6])
-        for y in (25, 27, 29):
-            rect(img, 10, y, 14, y, G[2])
+        rect(img, 2, 13, 13, 29, N[0])
+        rect(img, 2, 13, 13, 13, G[0])
+        # The cover, dropped against the foot.
+        rect(img, 8, 25, 15, 31, G[0])
+        rect(img, 9, 26, 14, 30, G[6])
+        for y in (27, 29):
+            rect(img, 9, y, 14, y, G[2])
     else:
-        rect(img, 4, 12, 11, 25, G[0])
-        for y in range(13, 25, 2):
-            rect(img, 5, y, 10, y, G[7])
-            rect(img, 5, y + 1, 10, y + 1, G[2])
-        dots(img, [(4, 12), (11, 12), (4, 25), (11, 25)], N[6])  # the bolts
-    dots(img, [(3, 27), (12, 10), (12, 11), (3, 26)], BR[5])
-    dots(img, [(0, 31), (1, 30), (14, 31), (15, 30), (15, 31)], GR[1])
+        rect(img, 2, 13, 13, 29, G[0])
+        for y in range(14, 29, 2):
+            rect(img, 3, y, 12, y, G[7])
+            rect(img, 3, y + 1, 12, y + 1, G[2])
+        dots(img, [(2, 13), (13, 13), (2, 29), (13, 29)], N[6])  # the bolts
+    # Weather: rust under the cap and seam, moss on top, grass and a stone
+    # or two at the foot, in the overworld's own greens and greys.
+    dots(img, [(3, 8), (3, 9), (11, 8), (12, 11), (12, 12), (4, 6), (5, 6)], BR[5])
+    dots(img, [(3, 11), (11, 9), (6, 6)], BR[3])
+    dots(img, [(9, 1), (10, 1), (11, 1), (12, 1), (10, 2), (12, 2), (13, 2)], GR[3])
+    dots(img, [(11, 2), (12, 3), (13, 1)], GR[1])
+    dots(img, [(0, 31), (0, 30), (1, 30), (2, 31), (4, 31), (5, 31), (5, 30)], GR[1])
+    dots(img, [(1, 31), (1, 29), (4, 30)], GR[3])
+    if not is_open:
+        rect(img, 11, 29, 15, 31, G[0])  # a stone
+        rect(img, 12, 29, 14, 30, N[5])
+        dots(img, [(12, 29), (13, 29)], N[6])
+        dots(img, [(14, 30)], N[3])
     return img
 
 
@@ -240,11 +264,38 @@ def duct():
     for y in (10, 27):
         rect(img, 0, y, 15, y + 2, G[0])
         rect(img, 1, y + 1, 14, y + 1, G[7])
-    rect(img, 3, 31, 12, 45, N[0])
-    rect(img, 3, 31, 12, 32, G[0])
+    rect(img, 2, 31, 13, 45, N[0])
+    rect(img, 2, 31, 13, 32, G[0])
     for y in (36, 40, 44):               # footholds
         rect(img, 5, y, 10, y, G[3])
     rect(img, 1, 47, 14, 47, G[0])
+    return img
+
+
+def ladder():
+    """Leans on the wallpaper: 32 rows of wall, then its feet 3 rows out on
+    the floor. The gaps are open and it throws a shadow, so the paper shows
+    through and behind it."""
+    img = canvas("LADDER")
+    shade = rgb(Y[0], 90)
+    # The shadow: one column, tight against the right of each rail.
+    for y in range(0, 33):
+        for x in (5, 14):
+            img.putpixel((x, y), shade)
+    for y in range(3, 33, 5):
+        for x in range(5, 13):
+            if y + 2 < 33:
+                img.putpixel((x, y + 2), shade)
+    for y in range(3, 33, 5):            # rungs
+        rect(img, 5, y, 11, y, BR[6])
+        rect(img, 5, y + 1, 11, y + 1, BR[2])
+    for x in (2, 11):                    # rails
+        rect(img, x, 0, x, 34, BR[4])
+        rect(img, x + 1, 0, x + 1, 34, BR[3])
+        rect(img, x + 2, 0, x + 2, 34, BR[1])
+        rect(img, x, 35, x + 2, 35, BR[0])
+        for y in range(3, 33, 5):
+            dots(img, [(x + 1, y)], BR[7])
     return img
 
 
@@ -259,23 +310,56 @@ def stick():
     return img
 
 
-def lift(packs, house):
-    """The portal from the pack. On the surface it stands in a concrete box."""
+def capstone():
+    """One boulder as wide as the lift, bigger than any in the pack: flat
+    facets in the pack boulders' colours, lit from the upper left."""
+    img = Image.new("RGBA", (60, 40), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    light, mid, olive, dark, edge = N[4], N[3], Y[3], BR[0], BR[0]
+    outline = [(3, 39), (2, 24), (7, 13), (17, 4), (29, 1), (41, 3), (51, 11), (57, 23), (57, 39)]
+    d.polygon(outline, fill=rgb(mid))
+    for pts, colour in [
+            ([(41, 3), (51, 11), (57, 23), (57, 39), (42, 39), (45, 24), (38, 12)], dark),
+            ([(38, 12), (45, 24), (42, 39), (31, 39), (34, 25)], Y[1]),
+            ([(29, 1), (41, 3), (38, 12), (26, 10)], N[5]),
+            ([(17, 4), (29, 1), (26, 10), (13, 16)], light),
+            ([(7, 13), (17, 4), (13, 16), (4, 26), (2, 24)], light),
+            ([(13, 16), (26, 10), (38, 12), (34, 25), (18, 27)], mid),
+            ([(2, 24), (4, 26), (13, 16), (18, 27), (14, 39), (3, 39)], N[4]),
+            ([(18, 27), (34, 25), (31, 39), (14, 39)], olive)]:
+        d.polygon(pts, fill=rgb(colour))
+    d.line(outline, fill=rgb(edge))
+    return img
+
+
+def lift(packs, mound):
+    """The portal from the pack, between concrete posts. On the surface it is
+    let into a crag of the overworld's own boulders."""
     src = Image.open(os.path.join(packs, "Backrooms Lvl1 {Tileset}/BCKRMlvl1_Elevator_set.png")).convert("RGBA")
-    img = canvas("LIFT_HOUSE" if house else "LIFT_PORTAL")
-    if house:
-        rect(img, 0, 6, 47, 63, N[1])
-        rect(img, 1, 7, 46, 13, N[5])     # the roof, seen from above
-        rect(img, 1, 7, 46, 7, N[6])
-        rect(img, 1, 14, 46, 62, N[4])
-        rect(img, 1, 14, 46, 14, N[2])
-        for y in range(7, 63):
-            for x in range(1, 47):
-                if hash01(x, y, 2) < 0.08:
-                    dots(img, [(x, y)], N[3] if y > 13 else N[4])
-        dots(img, [(0, 63), (1, 62), (1, 63), (2, 63), (46, 63), (47, 62), (47, 61), (45, 63)], GR[1])
-        dots(img, [(1, 61), (2, 62), (46, 62), (47, 63)], GR[3])
-    img.alpha_composite(src.crop((12, 15, 52, 64)), (4, 15))
+    portal = Image.new("RGBA", (48, 64), (0, 0, 0, 0))
+    rect(portal, 0, 15, 47, 63, N[1])
+    rect(portal, 1, 15, 46, 62, N[4])
+    for y in range(15, 63):
+        for x in range(1, 47):
+            if hash01(x, y, 2) < 0.08:
+                dots(portal, [(x, y)], N[3])
+    portal.alpha_composite(src.crop((12, 15, 52, 64)), (4, 15))
+    if not mound:
+        return portal
+
+    img = canvas("LIFT_MOUND")
+    rocks = Image.open(os.path.join(packs, "Pixel Crawler - Free Pack 2.11/Pixel Crawler - Free Pack/"
+                                    "Environment/Props/Static/Rocks.png")).convert("RGBA")
+    tall = rocks.crop((98, 19, 126, 62))
+    # Back to front: one big boulder over the lift, then a stack up each side.
+    img.alpha_composite(capstone(), (10, 0))
+    for x, y in [(1, 18), (52, 17), (0, 37), (52, 37)]:
+        img.alpha_composite(tall, (x, y))
+    img.alpha_composite(portal, (16, 16))
+    # A concrete lintel over it.
+    rect(img, 16, 28, 63, 32, N[1])
+    rect(img, 17, 29, 62, 31, N[5])
+    rect(img, 17, 29, 62, 29, N[6])
     return img
 
 
@@ -288,7 +372,6 @@ def main():
     lvl1 = os.path.join(args.packs, "Backrooms Lvl1 {Tileset}")
     items = os.path.join(args.packs, "Backrooms Items/sprites")
     elevator = Image.open(os.path.join(lvl1, "BCKRMlvl1_Elevator_set.png")).convert("RGBA")
-    props = Image.open(os.path.join(lvl1, "BCKRMlv1_Prop_set.png")).convert("RGBA")
     art = {
         "STICK": stick(),
         "SCREWDRIVER": Image.open(os.path.join(items, "screwdriver.png")).convert("RGBA"),
@@ -299,9 +382,9 @@ def main():
         "SINKHOLE_OPEN": sinkhole(True),
         "VENT_SHUT": vent(False),
         "VENT_OPEN": vent(True),
-        "LADDER": props.crop((112, 0, 128, 48)),
+        "LADDER": ladder(),
         "DUCT": duct(),
-        "LIFT_HOUSE": lift(args.packs, True),
+        "LIFT_MOUND": lift(args.packs, True),
         "LIFT_PORTAL": lift(args.packs, False),
         "LIFT_DOOR_L": elevator.crop((80, 64, 96, 96)),
         "LIFT_DOOR_R": elevator.crop((97, 64, 113, 96)),
