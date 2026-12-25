@@ -441,20 +441,25 @@ TEST_F(EntranceTest, YouCanWalkIntoAStoneCircleButNotThroughItsStones) {
 
 // --- Vitals and sticks ------------------------------------------------------
 
-TEST_F(EntranceTest, WalkingTiresAndStandingRests) {
+TEST_F(EntranceTest, SprintingTiresAndABreatherRests) {
   Vitals v;
-  for (int i = 0; i < 60 * 150; ++i)
-    v.update(1.0f / 60.0f, true);
-  EXPECT_NEAR(v.stamina, 0.5f, 0.01f); // half of five minutes
-  for (int i = 0; i < 60 * 45; ++i)
-    v.update(1.0f / 60.0f, false);
-  EXPECT_NEAR(v.stamina, 0.75f, 0.01f); // a quarter of three minutes
-  v.stamina = 0.0f;
-  EXPECT_TRUE(v.exhausted());
+  auto run = [&](float seconds, bool sprinting) {
+    for (int i = 0; i < (int)(60 * seconds); ++i)
+      v.update(1.0f / 60.0f, sprinting);
+  };
+  run(Vitals::kSprintSeconds / 2.0f, true);
+  EXPECT_NEAR(v.stamina, 0.5f, 0.01f);
+  run(Vitals::kRefillDelay, false);
+  EXPECT_NEAR(v.stamina, 0.5f, 0.01f) << "nothing comes back at once";
+  run(Vitals::kSprintSeconds, true);
+  EXPECT_TRUE(v.winded);
   EXPECT_FALSE(v.spend(Vitals::kPryCost));
-  for (int i = 0; i < 20; ++i)
+  run(Vitals::kRefillDelay + Vitals::kRefillSeconds, false);
+  EXPECT_FALSE(v.winded);
+  EXPECT_NEAR(v.stamina, 1.0f, 0.02f);
+  for (int i = 0; i < 3; ++i)
     v.hurt(0.35f);
-  EXPECT_GT(v.health, 0.0f); // no death before Phase 7
+  EXPECT_TRUE(v.dead());
 }
 
 TEST_F(EntranceTest, APlainMushroomHealsAndIsNotWastedOnAFullBar) {
@@ -464,6 +469,9 @@ TEST_F(EntranceTest, APlainMushroomHealsAndIsNotWastedOnAFullBar) {
   EXPECT_EQ(p.getInventory()[0].count, 1);
   p.vitals().hurt(0.5f);
   p.consumeItem(0);
+  Overworld w(1);
+  for (int i = 0; i < 40; ++i) // eating takes half a second
+    p.update(w, 1.0f / 60.0f, InputState{});
   EXPECT_FLOAT_EQ(p.vitals().health, 0.5f + Vitals::kMushroomHeal);
   EXPECT_EQ(p.getInventory()[0].type, ItemType::NONE);
 }
@@ -600,9 +608,9 @@ TEST_F(EntranceTest, AMapMadeOnTheSurfaceStaysBlank) {
   Player p({0, 0});
   p.addItem(ItemType::MAP);
   p.consumeItem(0);
-  ASSERT_TRUE(p.pollEventMapCrafted());
+  ASSERT_EQ(p.takeEvents(), std::vector{PlayerEvent::MAP_CRAFTED});
   p.blankMap(p.getLastConsumedMapId());
   EXPECT_EQ(p.getInventory()[0].instanceId, 0);
   p.consumeItem(0);
-  EXPECT_TRUE(p.pollEventMapCrafted()) << "using it below draws it";
+  EXPECT_EQ(p.takeEvents(), std::vector{PlayerEvent::MAP_CRAFTED}) << "using it below draws it";
 }

@@ -123,6 +123,45 @@ int Underworld::landingBeside(int x, int y) const {
   return -1;
 }
 
+// Breadth-first from the cell, over floor and furniture alike, so cupboards
+// turn up in walking order.
+void Underworld::leaveBatNear(int x, int y) {
+  constexpr size_t kLookAt = 4;
+  struct Step {
+    int x, y;
+    bool outside; // has been through a door
+  };
+  std::vector<bool> seen(kWidth * kHeight, false);
+  std::vector<Step> queue{{m_maze.wrapX(x), m_maze.wrapY(y), false}};
+  seen[m_maze.getIndex(x, y)] = true;
+  std::vector<std::pair<int, int>> found;
+  for (size_t i = 0; i < queue.size() && found.size() < kLookAt; ++i) {
+    const Step at = queue[i];
+    if (at.outside && m_maze.getItem(at.x, at.y) == ItemType::CUPBOARD)
+      found.push_back({at.x, at.y});
+    constexpr int dx[] = {1, -1, 0, 0}, dy[] = {0, 0, 1, -1};
+    for (int d = 0; d < 4; ++d) {
+      const int nx = m_maze.wrapX(at.x + dx[d]), ny = m_maze.wrapY(at.y + dy[d]);
+      const int cell = m_maze.getCell(nx, ny);
+      if (cell == Maze::CELL_WALL || seen[m_maze.getIndex(nx, ny)])
+        continue;
+      seen[m_maze.getIndex(nx, ny)] = true;
+      queue.push_back({nx, ny, at.outside || cell == Maze::CELL_CORRIDOR});
+    }
+  }
+  for (const auto &[cx, cy] : found)
+    for (const InventorySlot &slot : m_maze.getCupboardInventory(cx, cy))
+      if (slot.type == ItemType::BAT)
+        return;
+  for (const auto &[cx, cy] : found)
+    for (InventorySlot &slot : m_maze.getCupboardInventory(cx, cy))
+      if (slot.type == ItemType::NONE) {
+        slot = {ItemType::BAT, 1};
+        debuglog::log("MAZE", "a bat in the cupboard at (%d, %d)", cx, cy);
+        return;
+      }
+}
+
 // The first layout and its items are one system with one stream, seeded with
 // the run's seed as it is: that is what the named seeds in dev/debug_seeds.hpp
 // (a mushroom room, a barrel room...) were chosen under.

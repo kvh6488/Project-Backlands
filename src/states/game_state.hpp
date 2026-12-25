@@ -28,7 +28,7 @@ struct Arrival {
 // ============================================================================
 // Application owns exactly one GameState at a time and drives it through
 // update/render. MazeState and OverworldState hand over to each other through
-// the mailbox below; the main menu and death screen are Phase 7.
+// the mailbox below, and to DeathState when the player dies.
 //
 // TRANSITIONS ARE A MAILBOX, NOT A CALL.
 // A state never swaps itself out. It raises a request (requestState /
@@ -63,9 +63,10 @@ public:
     // --- Transition mailbox, read by Application after render() ---
 
     bool hasPendingTransition() const {
-      return m_nextState != nullptr || m_wantsQuit;
+      return m_nextState != nullptr || m_wantsQuit || m_wantsNewRun;
     }
     bool wantsQuit() const { return m_wantsQuit; }
+    bool wantsNewRun() const { return m_wantsNewRun; }
 
     // Hands ownership of the successor to the caller, clearing the request.
     std::unique_ptr<GameState> takeNextState() { return std::move(m_nextState); }
@@ -79,7 +80,11 @@ protected:
     // Ask Application to leave the main loop after this frame.
     void requestQuit() { m_wantsQuit = true; }
 
+    // Ask Application to throw this run away and start another.
+    void requestNewRun() { m_wantsNewRun = true; }
+
 private:
     std::unique_ptr<GameState> m_nextState;
     bool m_wantsQuit = false;
+    bool m_wantsNewRun = false;
 };

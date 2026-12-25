@@ -155,6 +155,7 @@ void DebugOverlay::render(Player &player, Underworld &below, const Overworld &ab
   panel(scale, [&]() {
     drawHeader(cal, "Go to the surface");
     drawTimeSection(cal);
+    drawMobsSection();
     drawEntrancesSection(player, above, &below);
     drawMinimapSection(player, maze, settings);
     drawLightingSection(settings);
@@ -263,7 +264,7 @@ void DebugOverlay::drawHeader(const Calendar &cal, const char *otherWorld) {
   if (halfButton("Refill + tools", true))
     m_triggerKit = true;
   if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("Full health and stamina, 2 sticks and a screwdriver");
+    ImGui::SetTooltip("Full health and stamina, 2 sticks, a screwdriver and a bat");
 
   m_foldAll = -1;
   if (ImGui::SmallButton("Open all"))
@@ -632,6 +633,31 @@ void DebugOverlay::drawEntrancesSection(Player &player, const Overworld &world,
     }
     ImGui::EndTable();
   }
+  ImGui::Unindent();
+  ImGui::Spacing();
+}
+
+void DebugOverlay::drawMobsSection() {
+  if (!section("Mobs", true)) {
+    return;
+  }
+  if (halfButton("Bone room"))
+    m_mobJump = MobJump::BONE;
+  ImGui::SameLine();
+  if (halfButton("Dark room", true))
+    m_mobJump = MobJump::DARK;
+  if (halfButton("Pale giant"))
+    m_mobJump = MobJump::PALE_GIANT;
+  ImGui::SameLine();
+  if (halfButton("Hooded one", true))
+    m_mobJump = MobJump::HOODED_ONE;
+  ImGui::Checkbox("Nothing hurts me", &m_untouchable);
+  if (IsAudioDeviceReady()) {
+    float volume = GetMasterVolume();
+    if (ImGui::SliderFloat("Volume", &volume, 0.0f, 1.0f, "%.2f"))
+      SetMasterVolume(volume);
+  }
+  ImGui::TextDisabled("Regenerating the maze refills its rooms.");
   ImGui::Unindent();
   ImGui::Spacing();
 }

@@ -1,12 +1,17 @@
 #pragma once
 
 #include "core/input_state.hpp"
+#include "entities/body.hpp"
+#include "entities/player_event.hpp"
+#include "entities/swing.hpp"
+#include "entities/trip.hpp"
 #include "entities/vitals.hpp"
 #include "world/maze.hpp"
 #include "world/world.hpp"
 #include "raylib.h"
 #include "items/crafting_system.hpp"
 #include <array>
+#include <utility>
 #include <vector>
 
 // ============================================================================
@@ -26,10 +31,13 @@ enum class FacingDirection {
 // ============================================================================
 // Player Class
 // ============================================================================
-// Handles the player's position, movement (kinematics), and collision detection
-// against whichever World it stands in. Maze-only rules (doors, the
-// room/corridor seal, cupboard hitboxes, the magic book) run only when
-// world.asMaze() is non-null; on the surface they do not exist.
+// What the input does to a Body, plus what he carries. The parts live beside
+// it and know nothing of each other: Body (where, and collision), Vitals
+// (health and stamina), Trip (the mushrooms) and Swing (the blow he is
+// striking). What happens to him goes into one queue of PlayerEvents.
+//
+// Maze-only rules (doors, the room/corridor seal, the magic book) run only
+// when world.asMaze() is non-null; on the surface they do not exist.
 // ============================================================================
 
 
@@ -50,18 +58,47 @@ public:
   void update(World &world, float dt, const InputState &in, bool canMove = true);
 
   // Getters
-  Vector2 getPosition() const { return m_position; }
-  AreaState getAreaState() const { return m_areaState; }
+  Vector2 getPosition() const { return m_body.pos; }
+  AreaState getAreaState() const { return m_body.area; }
   FacingDirection getFacingDirection() const { return m_facingDirection; }
   bool isMoving() const { return m_isMoving; }
-
+  bool isSprinting() const { return m_sprinting; }
 
   // Get the number of available doors near the player
   int getAvailableDoors(const Maze& maze) const;
+  // Which of them he is facing: 0 or 1 for door1 / door2. The first if he
+  // faces neither, -1 if there is none.
+  int facedDoor(const Maze &maze) const;
+
+  // --- Fighting ---
+  // Strikes toward `dir` with whatever wield() last named. False if his hands
+  // are empty, the last swing is not over, or he is out of breath.
+  bool startSwing(Vector2 dir);
+  const Swing &swing() const { return m_swing; }
+  void wield(ItemType weapon) { m_wielded = weapon; }
+  ItemType wielded() const { return m_wielded; }
+
+  // A blow: health, a shove, and a moment in which nothing else can land.
+  // False if it came inside that moment. `cause` names it on the death screen
+  // and must be a literal.
+  bool takeHit(float damage, Vector2 shove, const char *cause);
+  // Harm that is not a blow: a fall, radiation.
+  void hurt(float damage, const char *cause) {
+    m_vitals.hurt(damage);
+    m_lastHarm = cause;
+  }
+  const char *lastHarm() const { return m_lastHarm; }
+  float sinceHit() const { return m_sinceHit; }
+  static constexpr float kUntouchable = 0.4f; // seconds after a blow
 
   // --- Inventory System ---
   // Picks up the first item within a tile. False if there was none or no room.
+  // Part-way through eating something that heals: 0 to 1, or below 0 if not.
+  float healing() const { return m_healTime < 0.0f ? -1.0f : m_healTime / Vitals::kHealSeconds; }
+
   bool pickupItem(World &world);
+  // Would pickupItem take something?
+  bool canPickUp(const World &world) const;
   // One of `type` into the bag, stacking first. False if the bag is full.
   bool addItem(ItemType type);
   // Takes one of `type` out of the bag, wherever it is. False if there is none.
@@ -72,14 +109,12 @@ public:
   void swapSlots(int slotIndex1, int slotIndex2);
   const std::array<InventorySlot, INVENTORY_SLOTS>& getInventory() const { return m_inventory; }
   std::array<InventorySlot, INVENTORY_SLOTS>& getInventoryRef() { return m_inventory; }
-  float getMushroomEffectStrength() const;
+  float getMushroomEffectStrength() const { return m_trip.strength(); }
 
-  // --- Debug Overrides ---
-  // Drive the trip state machine directly so the visual effects that only
-  // exist at full trip strength (the shader, the magic book) can be inspected
-  // without eating mushrooms and waiting out the 40s kick-in timer.
-  void debugForceTrip(float seconds);
-  void debugEndTrip();
+  // Debug only: drive the trip directly, so what exists only at full strength
+  // (the shader, the magic book) can be looked at without eating mushrooms.
+  void debugForceTrip(float seconds) { m_trip.force(seconds, m_events); }
+  void debugEndTrip() { m_trip.end(); }
 
   // --- Crafting System ---
   bool hasUnlockedRecipe(ItemType type) const;
@@ -88,23 +123,12 @@ public:
   bool canCraft(const Recipe& recipe) const;
   bool craftItem(const Recipe& recipe);
 
-  // --- Mushroom Event Polling ---
-  bool pollEventMushroomConsumed() { bool v = m_eventMushroomConsumed; m_eventMushroomConsumed = false; return v; }
-  bool pollEventMushroomThree() { bool v = m_eventMushroomThree; m_eventMushroomThree = false; return v; }
-  bool pollEventMushroomWeird() { bool v = m_eventMushroomWeird; m_eventMushroomWeird = false; return v; }
-  bool pollEventMushroomFullTripStarted() { bool v = m_eventMushroomFullTripStarted; m_eventMushroomFullTripStarted = false; return v; }
-  bool pollEventMushroomOver() { bool v = m_eventMushroomOver; m_eventMushroomOver = false; return v; }
-  bool pollEventMushroomFirstPickup() { bool v = m_eventMushroomFirstPickup; m_eventMushroomFirstPickup = false; return v; }
-  bool pollEventPassOutComplete() { bool v = m_eventPassOutComplete; m_eventPassOutComplete = false; return v; }
-
-  // --- Map Event Polling ---
-  bool pollEventMagicBookOpened() { bool v = m_eventMagicBookOpened; m_eventMagicBookOpened = false; return v; }
-  bool pollEventMapCrafted() { bool v = m_eventMapCrafted; m_eventMapCrafted = false; return v; }
-  bool pollEventMapOpened() { bool v = m_eventMapOpened; m_eventMapOpened = false; return v; }
+  // Everything that happened since the last call, in order. Empties the queue.
+  std::vector<PlayerEvent> takeEvents() { return std::exchange(m_events, {}); }
   int getLastConsumedMapId() const { return m_lastConsumedMapId; }
 
-  bool isPassingOut() const { return m_isPassingOut; }
-  float getPassOutTimer() const { return m_passOutTimer; }
+  bool isPassingOut() const { return m_trip.passingOut(); }
+  float getPassOutTimer() const { return m_trip.blackoutLeft(); }
   bool hasPickedUpMagicBook() const { return m_hasPickedUpMagicBook; }
 
   void teleport(Vector2 newPos, AreaState newState);
@@ -119,49 +143,37 @@ public:
   void blankMap(int mapId);
 
 private:
+  void updateHealing(float dt);
   std::array<InventorySlot, INVENTORY_SLOTS> m_inventory;
   std::vector<ItemType> m_unlockedRecipes;
 
-  Vector2 m_position; // Center of the player in world space (pixels)
-  float m_speed;      // Movement speed in pixels per second
-  float m_radius;     // Size of the player for the Circle Hitbox
-
+  Body m_body;
   Vitals m_vitals;
-  AreaState m_areaState;
-  FacingDirection m_facingDirection; // Which direction the player sprite faces
-  bool m_isMoving;                   // True when velocity is non-zero this frame
+  Trip m_trip;
+  Swing m_swing;
+  ItemType m_wielded = ItemType::NONE;
+  FacingDirection m_facingDirection = FacingDirection::DOWN;
+  bool m_isMoving = false; // under his own steam, this tick
+  bool m_sprinting = false;
+  Vector2 m_shove{0.0f, 0.0f}; // px/s, from the last blow; dies away
+  float m_sinceHit = 10.0f;
+  float m_healTime = -1.0f; // since he began to eat, or below 0
+  int m_healSlot = 0;
+  const char *m_lastHarm = "";
 
-  // --- Magic Mushroom Mechanics ---
-  std::vector<float> m_kickInTimers;
-  float m_tripDurationRemaining = 0.0f;
-  int m_mushroomsEatenThisTrip = 0;
-  int m_mushroomsKickedInThisTrip = 0;
-  bool m_isFadingIn = false;
-  bool m_isPassingOut = false;
-  float m_passOutTimer = 0.0f;
+  std::vector<PlayerEvent> m_events;
   bool m_hasPickedUpMushroomEver = false;
   bool m_hasPickedUpMagicBook = false;
-
-
-  // --- Events for Application to read ---
-  bool m_eventMushroomConsumed = false;
-  bool m_eventMushroomThree = false;
-  bool m_eventMushroomWeird = false;
-  bool m_eventMushroomFullTripStarted = false;
-  bool m_eventMushroomOver = false;
-  bool m_eventMushroomFirstPickup = false;
-  bool m_eventPassOutComplete = false;
-
-  bool m_eventMagicBookOpened = false;
-  bool m_eventMapCrafted = false;
-  bool m_eventMapOpened = false;
   int m_lastConsumedMapId = 0;
   int m_nextMapInstanceId = 1;
 
-
-  // --- Internal Collision Helpers ---
-
-  // Checks if the player's circle hitbox overlaps any solid cell in the world.
-  // We use the "Slide" method and radial push to keep the player out of walls.
-  void resolveCollision(const World &world);
+  // What pickupItem would take, and from where. The magic book lies on a
+  // table rather than in a cell, so it comes back without one.
+  struct Find {
+    ItemType type = ItemType::NONE;
+    int x = 0, y = 0;
+  };
+  Find findPickup(const World &world) const;
+  // The doors beside him, in the order door1, door2.
+  std::vector<Vector2> doorsBeside(const Maze &maze) const; // as (dx, dy)
 };

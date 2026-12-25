@@ -64,6 +64,10 @@ public:
   // or -1. Its index is the entrance's.
   int landingBeside(int x, int y) const;
 
+  // Sees to it that a bat lies in the cupboard nearest (x, y) on foot, outside
+  // the room that cell is in. Does nothing if one of the nearest few has one.
+  void leaveBatNear(int x, int y);
+
   // Erases the eight tic-tac-toe strips, regrows them, and puts back exactly
   // the items that were lost. Whoever calls this while the maze is on screen
   // must mark the cached maps dirty (see MazeState::shiftZones).

@@ -110,6 +110,14 @@ void ItemDatabase::init() {
       grid::srcTile(1, 0),
       UiTexture::ENTRANCES};
 
+  // BAT
+  m_definitions[(int)ItemType::BAT] = {
+      "Baseball bat", "Someone left this here. Lucky for me.",
+      false,          true,
+      false,          1,
+      grid::srcTile(0, 0),
+      UiTexture::WEAPONS};
+
   // The maze ends of the entrances: fixtures, drawn by EntranceRenderer.
   for (ItemType fixture :
        {ItemType::LADDER, ItemType::VENT_DUCT, ItemType::LIFT_DOOR}) {

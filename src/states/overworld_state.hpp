@@ -77,7 +77,9 @@ private:
   void updateEntrances(const InputState &in);
   // One tick of the walk through an entrance, and the state switch at its end.
   void updateTravel(float dt);
-  void drainPlayerEvents();
+  // The hardware's input with the action key resolved, and none once he is dead.
+  InputState readInput(InputState in) const;
+  void answerPlayerEvents();
   void beginTravel(Travel::Half half, int entrance, Vector2 outside);
   // The world pixel at the middle of a tile.
   static Vector2 middleOf(int tx, int ty) {
@@ -107,4 +109,6 @@ private:
   StepEffects m_stepEffects;
   DrawQueue m_drawQueue;
   float m_totalTime = 0.0f;
+  float m_keptClick = 0.0f; // see fight() in state_common.hpp
+  float m_dying = -1.0f;    // seconds since he died, or below 0
 };

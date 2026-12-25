@@ -37,6 +37,7 @@ void ItemRenderer::loadTextures() {
         assets::loadTexture("assets/workshop_prop_icons.png", "ItemRenderer");
     m_entrancesTexture =
         assets::loadTexture("assets/entrances.png", "ItemRenderer");
+    m_weaponsTexture = assets::loadTexture("assets/weapons.png", "ItemRenderer");
   } else {
     std::cerr << "[ERROR] Window not ready. Cannot load item textures!"
               << std::endl;
@@ -51,6 +52,7 @@ ItemRenderer::~ItemRenderer() {
     UnloadTexture(m_ritualTexture);
     UnloadTexture(m_workshopPropIcons);
     UnloadTexture(m_entrancesTexture);
+    UnloadTexture(m_weaponsTexture);
   }
 }
 
@@ -215,6 +217,10 @@ void ItemRenderer::drawQueued(int x, int y) const {
     DrawTexturePro(m_entrancesTexture, grid::srcTile(2, 0),
                    grid::cellRect(x, y), {0, 0}, 0.0f, WHITE);
     break;
+  case ItemType::BAT:
+    DrawTexturePro(m_weaponsTexture, grid::srcTile(0, 0), grid::cellRect(x, y),
+                   {0, 0}, 0.0f, WHITE);
+    break;
   case ItemType::NONE:
   default: // ladders, ducts and lifts are EntranceRenderer's
     break;
@@ -360,6 +366,8 @@ Texture2D ItemRenderer::atlasFor(UiTexture which) const {
     return m_ritualTexture;
   case UiTexture::ENTRANCES:
     return m_entrancesTexture;
+  case UiTexture::WEAPONS:
+    return m_weaponsTexture;
   case UiTexture::MUSHROOMS:
   default:
     return m_mushroomTexture;

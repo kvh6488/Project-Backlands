@@ -104,6 +104,11 @@ public:
     j.field("drought", t.drought);
     j.endObject();
 
+    j.key("music");
+    j.beginObject();
+    for (const auto &[layer, level] : t.music)
+      j.field(layer.c_str(), level);
+    j.endObject();
     j.key("player");
     j.beginObject();
     j.key("worldPos");
@@ -242,6 +247,29 @@ public:
       j.field("regenCount", t.regenCount);
       j.field("radiationLevel", t.radiationLevel);
       j.field("radiationDarkness", t.radiationDarkness);
+      j.field("kills", t.kills);
+      j.field("bolts", t.bolts);
+      j.key("sounds");
+      j.beginObject();
+      for (const auto &[cue, times] : t.sounds)
+        j.field(cue.c_str(), times);
+      j.endObject();
+      j.key("mobs");
+      j.beginArray();
+      for (const Telemetry::MobInfo &m : t.mobs) {
+        j.beginObject();
+        j.field("type", m.type);
+        j.field("state", m.state);
+        j.key("cell");
+        j.beginArray(true);
+        j.value(m.x);
+        j.value(m.y);
+        j.endArray();
+        j.field("inRoom", m.inRoom);
+        j.field("health", m.health);
+        j.endObject();
+      }
+      j.endArray();
       j.endObject();
     }
 

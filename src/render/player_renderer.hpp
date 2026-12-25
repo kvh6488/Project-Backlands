@@ -36,7 +36,9 @@ public:
 
   // Advance the animation timer and frame index based on player state.
   // Called once per frame from Application::update().
-  void update(float dt, const Player &player) { animate(dt, player.isMoving()); }
+  void update(float dt, const Player &player) {
+    animate(player.isSprinting() ? dt * 1.6f : dt, player.isMoving());
+  }
   // The same, for a walk the player is not doing under their own steam.
   void animate(float dt, bool walking);
   // Stays until it is set again.
@@ -64,7 +66,17 @@ private:
   // One cell, centred on the player's position.
   static Rectangle destFor(const Player &player, int frame);
 
+  // The bat in his hand: where it is, from the middle of his sprite in art
+  // pixels, and which way it points, in degrees clockwise from right.
+  struct Hold {
+    float x, y, angle;
+  };
+  Hold holdAt(const Player &player, float swingTime) const;
+  // `middle` is where the sprite was drawn, so that both share one pixel grid.
+  void drawWeapon(const Player &player, Vector2 middle) const;
+
   Texture2D m_playerTexture;
+  Texture2D m_weapons{};
   const Player *m_subject = nullptr; // bound by collect()
   PlayerPose m_pose;
 

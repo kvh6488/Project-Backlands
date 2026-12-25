@@ -24,7 +24,8 @@
 //   checkpoint NAME      one idle tick whose frame and state are recorded
 //   end                  stop here (implicit at end of file)
 //
-//   KEY: W A S D UP DOWN LEFT RIGHT K L P I O U Q 1 2 3 4 5
+//   KEY: W A S D UP DOWN LEFT RIGHT K L P I O U Q 1 2 3 4 5 E F SHIFT,
+//        or several at once joined by '+': hold D+SHIFT 30
 //
 // A checkpoint is an idle tick on purpose: the frame it records shows the
 // world after every command before it has been applied and settled for one
@@ -76,7 +77,7 @@ struct Scenario {
 
 inline const char *const KEYS[] = {"W",  "A", "S", "D", "UP", "DOWN", "LEFT",
                                    "RIGHT", "K", "L", "P", "I",  "O",    "U",
-                                   "Q",  "1", "2", "3", "4",  "5"};
+                                   "Q",  "1", "2", "3", "4",  "5", "E", "F", "R", "SHIFT"};
 inline constexpr int KEY_COUNT = sizeof(KEYS) / sizeof(KEYS[0]);
 
 inline std::string upper(std::string s) {
@@ -85,12 +86,27 @@ inline std::string upper(std::string s) {
   return s;
 }
 
-inline bool isKnownKey(const std::string &upperKey) {
-  for (int i = 0; i < KEY_COUNT; ++i) {
-    if (upperKey == KEYS[i])
-      return true;
+// "D+SHIFT" -> {"D", "SHIFT"}
+inline std::vector<std::string> splitKeys(const std::string &upperKey) {
+  std::vector<std::string> keys(1);
+  for (char c : upperKey) {
+    if (c == '+')
+      keys.emplace_back();
+    else
+      keys.back() += c;
   }
-  return false;
+  return keys;
+}
+
+inline bool isKnownKey(const std::string &upperKey) {
+  for (const std::string &key : splitKeys(upperKey)) {
+    bool known = false;
+    for (int i = 0; i < KEY_COUNT; ++i)
+      known = known || key == KEYS[i];
+    if (!known)
+      return false;
+  }
+  return true;
 }
 
 // Checkpoint names become directory names, so keep them boring.

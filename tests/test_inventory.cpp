@@ -145,20 +145,20 @@ TEST_F(InventoryTest, PickupLeavesTheItemOnTheGroundWhenTheBagIsFull) {
   EXPECT_EQ(totalOf(player, ItemType::MUSHROOM), 0);
 }
 
-// The one-shot flag convention: MazeState drains each event exactly once
-// per occurrence. A poll that stayed true would replay the popup every frame.
+// A state takes the whole queue once a tick. An event that stayed in it would
+// replay its popup every frame.
 TEST_F(InventoryTest, FirstMagicMushroomPickupRaisesItsEventExactlyOnce) {
   Maze maze = makeRoomMaze();
   Player player = playerAt(10, 10);
   maze.setItem(10, 10, ItemType::MAGIC_MUSHROOM);
 
   player.pickupItem(maze);
-  EXPECT_TRUE(player.pollEventMushroomFirstPickup());
-  EXPECT_FALSE(player.pollEventMushroomFirstPickup());
+  EXPECT_EQ(player.takeEvents(), std::vector{PlayerEvent::MAGIC_MUSHROOM_FOUND});
+  EXPECT_TRUE(player.takeEvents().empty());
 
   maze.setItem(10, 10, ItemType::MAGIC_MUSHROOM);
   player.pickupItem(maze);
-  EXPECT_FALSE(player.pollEventMushroomFirstPickup())
+  EXPECT_TRUE(player.takeEvents().empty())
       << "only the first magic mushroom of a run is a discovery";
 }
 

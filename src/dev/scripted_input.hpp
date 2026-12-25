@@ -83,6 +83,7 @@ private:
     if (key == "S" || key == "DOWN") in.moveDown = true;
     if (key == "A" || key == "LEFT") in.moveLeft = true;
     if (key == "D" || key == "RIGHT") in.moveRight = true;
+    if (key == "SHIFT") in.sprint = true;
     if (!first)
       return;
     // --- pressed, first tick only ---
@@ -91,7 +92,9 @@ private:
     if (key == "P") in.pickup = true;
     if (key == "I") in.toggleInventory = true;
     if (key == "O") in.interact = true;
-    if (key == "U") in.use = true;
+    if (key == "U" || key == "F") in.use = true;
+    if (key == "R") in.heal = true;
+    if (key == "E") in.action = true;
     if (key == "Q") in.place = true;
     if (key == "UP") in.navUp = true;
     if (key == "DOWN") in.navDown = true;
@@ -112,7 +115,8 @@ private:
         for (int i = 0; i < c.ticks; ++i) {
           Frame f;
           f.in.mouse = m_cursor;
-          applyKey(f.in, c.key, i == 0);
+          for (const std::string &key : scenario::splitKeys(c.key))
+            applyKey(f.in, key, i == 0);
           m_frames.push_back(f);
         }
         break;

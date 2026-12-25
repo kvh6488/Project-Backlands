@@ -99,6 +99,16 @@ public:
   int teleportY() const { return m_teleportY; }
   void clearTeleport() { m_triggerTeleport = false; }
 
+  // Polled by MazeState: jump to the nearest room with one of these in it.
+  enum class MobJump { NONE, BONE, DARK, PALE_GIANT, HOODED_ONE };
+  MobJump takeMobJump() {
+    const MobJump j = m_mobJump;
+    m_mobJump = MobJump::NONE;
+    return j;
+  }
+  // Nothing hurts him. Debug-only.
+  bool untouchable() const { return m_untouchable; }
+
   // --- Magic book inspection ---
   // Pinning suppresses the trip-decay despawn so the book stays put for as
   // long as it takes to look at it.
@@ -136,6 +146,8 @@ protected:
   int m_timeScale = 0; // index into kTimeScales
 
   bool m_triggerTeleport = false;
+  MobJump m_mobJump = MobJump::NONE;
+  bool m_untouchable = false;
   int m_teleportX = 0, m_teleportY = 0;
 
   // Magic book inspection state

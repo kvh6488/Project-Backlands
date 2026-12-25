@@ -34,7 +34,9 @@ enum class ItemType : int {
   // lift is three cells wide and only its middle one carries a state. ---
   LADDER = 12,
   VENT_DUCT = 13,
-  LIFT_DOOR = 14
+  LIFT_DOOR = 14,
+
+  BAT = 15 // a weapon: held in the hotbar, swung with a click
 };
 
 // Stable identifier for logs and telemetry - the enumerator's own name, not
@@ -56,11 +58,15 @@ inline const char *itemTypeId(ItemType type) {
   case ItemType::LADDER: return "LADDER";
   case ItemType::VENT_DUCT: return "VENT_DUCT";
   case ItemType::LIFT_DOOR: return "LIFT_DOOR";
+  case ItemType::BAT: return "BAT";
   }
   return "UNKNOWN";
 }
 
-inline constexpr int ITEM_TYPE_COUNT = 15;
+inline constexpr int ITEM_TYPE_COUNT = 16;
+
+constexpr bool isHealing(ItemType t) { return t == ItemType::MUSHROOM; }
+inline constexpr bool isWeapon(ItemType type) { return type == ItemType::BAT; }
 
 // The inverse of itemTypeId; NONE for a name it does not know.
 inline ItemType itemTypeFromId(const std::string &id) {
@@ -83,7 +89,8 @@ enum class UiTexture : int {
                  // native resolution from the pack's furniture sheet
   WORKSHOP_ICONS,// PostApoc_Workshop_Icons.png
   RITUAL,        // Spritesheet_TheDarkRitual_BigWander.png
-  ENTRANCES      // entrances.png
+  ENTRANCES,     // entrances.png
+  WEAPONS        // weapons.png
 };
 
 // ============================================================================

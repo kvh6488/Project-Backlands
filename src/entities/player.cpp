@@ -3,336 +3,155 @@
 #include <algorithm>
 #include <cmath>
 
-// ============================================================================
-// Constructor
-// ============================================================================
-Player::Player(Vector2 startPosition, AreaState startState)
-    : m_position(startPosition), m_speed(130.0f), m_radius(10.0f),
-      m_areaState(startState), m_facingDirection(FacingDirection::DOWN),
-      m_isMoving(false) {}
+namespace {
+constexpr float kWalkSpeed = 130.0f; // px a second; about 4 tiles
+constexpr float kSprintSpeed = 205.0f;
+constexpr float kSwingSlow = 0.55f;  // of either, while a blow is under way
+constexpr float kHealSlow = 0.5f;   // and no sprinting, while he eats
+constexpr float kStepIn = 150.0f;    // px a second, carried forward by the sweep
+
+FacingDirection towards(Vector2 d, FacingDirection now) {
+  if (std::abs(d.x) > std::abs(d.y))
+    return d.x > 0.0f ? FacingDirection::RIGHT : FacingDirection::LEFT;
+  if (std::abs(d.y) > std::abs(d.x))
+    return d.y > 0.0f ? FacingDirection::DOWN : FacingDirection::UP;
+  if (d.x == 0.0f)
+    return now;
+  // An exact diagonal: keep the way he faces if it is one of the two.
+  const bool keeps = (now == FacingDirection::RIGHT && d.x > 0.0f) ||
+                     (now == FacingDirection::LEFT && d.x < 0.0f) ||
+                     (now == FacingDirection::DOWN && d.y > 0.0f) ||
+                     (now == FacingDirection::UP && d.y < 0.0f);
+  return keeps ? now : d.x > 0.0f ? FacingDirection::RIGHT : FacingDirection::LEFT;
+}
+} // namespace
+
+Player::Player(Vector2 startPosition, AreaState startState) {
+  m_body.pos = startPosition;
+  m_body.area = startState;
+}
 
 // ============================================================================
-// Update - Kinematics and Input
+// Update - one tick: the mushrooms, then input to velocity, then the body
+// ============================================================================
+// dt comes from the caller, never from raylib, so the frame loop owns the
+// clock and a scripted run moves exactly as a played one does.
 // ============================================================================
 void Player::update(World &world, float dt, const InputState &in,
                     bool canMove) {
-  // 1. FRAMERATE INDEPENDENCE (Delta Time)
-  // dt is the seconds elapsed since the last frame (e.g. 0.016s at 60 FPS).
-  // Multiplying speed by it means we move a fixed number of pixels per real
-  // second regardless of how fast the machine runs. It is passed in rather
-  // than read from raylib here, so the frame loop owns the clock.
+  m_trip.update(dt, m_events);
+  m_swing.update(dt);
+  m_sinceHit += dt;
+  updateHealing(dt);
 
-  if (m_isPassingOut) {
-    float prevTimer = m_passOutTimer;
-    m_passOutTimer -= dt;
-
-    if (prevTimer > 5.0f && m_passOutTimer <= 5.0f) {
-      m_eventPassOutComplete = true;
-      m_kickInTimers.clear();
-      m_tripDurationRemaining = 0.0f;
-      m_mushroomsEatenThisTrip = 0;
-      m_mushroomsKickedInThisTrip = 0;
-      m_isFadingIn = false;
-    }
-
-    if (m_passOutTimer <= 0.0f) {
-      m_isPassingOut = false;
-    }
-  } else {
-    // Process kick in timers
-    for (int i = 0; i < (int)m_kickInTimers.size(); i++) {
-      m_kickInTimers[i] -= dt;
-      if (m_kickInTimers[i] <= 0.0f) {
-        m_tripDurationRemaining += 90.0f;
-        m_mushroomsKickedInThisTrip++;
-
-        if (m_mushroomsKickedInThisTrip == 1) {
-            m_eventMushroomFullTripStarted = true;
-        }
-
-        // Remove from list
-        m_kickInTimers.erase(m_kickInTimers.begin() + i);
-        i--;
-
-        if (m_mushroomsKickedInThisTrip >= 5) {
-          m_isPassingOut = true;
-          m_passOutTimer = 10.0f; // 10 second blackout
-          break;                  // Stop processing further
-        }
-      }
-    }
-
-    // Process trip duration
-    if (!m_isPassingOut && m_tripDurationRemaining > 0.0f) {
-      m_tripDurationRemaining -= dt;
-      if (m_tripDurationRemaining <= 0.0f) {
-        m_tripDurationRemaining = 0.0f;
-        m_eventMushroomOver = true;
-        m_mushroomsEatenThisTrip = 0;
-        m_mushroomsKickedInThisTrip = 0;
-        m_isFadingIn = false;
-      }
-    }
-
-    // Check for fade in trigger
-    if (!m_isPassingOut && !m_isFadingIn && m_tripDurationRemaining <= 0.0f &&
-        !m_kickInTimers.empty()) {
-      float minTimer = 999.0f;
-      for (float t : m_kickInTimers)
-        if (t < minTimer)
-          minTimer = t;
-
-      if (minTimer <= 20.0f) {
-        m_isFadingIn = true;
-        m_eventMushroomWeird = true;
-      }
-    }
-  }
-
-  // Create a velocity vector to store how much we WANT to move this frame.
-  Vector2 velocity = {0.0f, 0.0f};
-  const float speed =
-      m_speed * (m_vitals.exhausted() ? Vitals::kTiredSpeed : 1.0f);
-
-  // WASD and Arrow Key Input
+  Vector2 dir = {0.0f, 0.0f};
   if (canMove) {
-    if (in.moveUp)
-      velocity.y -= speed;
-    if (in.moveDown)
-      velocity.y += speed;
-    if (in.moveLeft)
-      velocity.x -= speed;
-    if (in.moveRight)
-      velocity.x += speed;
+    dir.x = (float)in.moveRight - (float)in.moveLeft;
+    dir.y = (float)in.moveDown - (float)in.moveUp;
   }
+  m_isMoving = dir.x != 0.0f || dir.y != 0.0f;
+  m_sprinting = m_isMoving && in.sprint && !m_vitals.winded && m_healTime < 0.0f;
+  m_vitals.update(dt, m_sprinting);
 
-  // Normalize velocity if moving diagonally to prevent speed boost
-  if (velocity.x != 0.0f && velocity.y != 0.0f) {
-    float length = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y);
-    velocity.x = (velocity.x / length) * speed;
-    velocity.y = (velocity.y / length) * speed;
-  }
+  float speed = m_sprinting ? kSprintSpeed : kWalkSpeed;
+  if (m_swing.showing())
+    speed *= kSwingSlow;
+  if (m_healTime >= 0.0f)
+    speed *= kHealSlow;
+  // A diagonal is no faster than a straight line.
+  if (dir.x != 0.0f && dir.y != 0.0f)
+    speed /= std::sqrt(2.0f);
 
-  // FACING DIRECTION (Velocity-based)
-  // The player faces the direction they are moving the most.
-  if (std::abs(velocity.x) > std::abs(velocity.y)) {
-    m_facingDirection =
-        (velocity.x > 0.0f) ? FacingDirection::RIGHT : FacingDirection::LEFT;
-  } else if (std::abs(velocity.y) > std::abs(velocity.x)) {
-    m_facingDirection =
-        (velocity.y > 0.0f) ? FacingDirection::DOWN : FacingDirection::UP;
-  } else if (velocity.x != 0.0f || velocity.y != 0.0f) {
-    // Exact diagonal movement. Keep the current facing direction if valid,
-    // otherwise default to the X-axis direction.
-    bool validDirection = false;
-    if (m_facingDirection == FacingDirection::RIGHT && velocity.x > 0.0f)
-      validDirection = true;
-    if (m_facingDirection == FacingDirection::LEFT && velocity.x < 0.0f)
-      validDirection = true;
-    if (m_facingDirection == FacingDirection::DOWN && velocity.y > 0.0f)
-      validDirection = true;
-    if (m_facingDirection == FacingDirection::UP && velocity.y < 0.0f)
-      validDirection = true;
+  m_facingDirection =
+      towards(m_swing.showing() ? m_swing.aim : dir, m_facingDirection);
 
-    if (!validDirection) {
-      m_facingDirection =
-          (velocity.x > 0.0f) ? FacingDirection::RIGHT : FacingDirection::LEFT;
-    }
-  }
-
-  // Track whether the player is moving this frame (used by PlayerRenderer
-  // to decide whether to animate or show idle frame).
-  m_isMoving = (velocity.x != 0.0f || velocity.y != 0.0f);
-  m_vitals.update(dt, m_isMoving);
-
-  // 1.5 DOOR TRANSITIONS (KEY_K and KEY_L)
-  int doorIndexToEnter = -1;
-  if (canMove) {
-    if (in.door1)
-      doorIndexToEnter = 0;
-    if (in.door2)
-      doorIndexToEnter = 1;
-
-    // INVENTORY PICKUP
-    if (in.pickup) {
-      pickupItem(world);
-    }
-  }
-
-  // Doors exist only in the maze.
-  Maze *maze = world.asMaze();
-  if (doorIndexToEnter != -1 && maze) {
-    int gridX = maze->toGridX(m_position.x);
-    int gridY = maze->toGridY(m_position.y);
-
-    int dx[] = {0, 0, -1, 1};
-    int dy[] = {-1, 1, 0, 0};
-
-    int validDoorCount = 0;
-
-    for (int i = 0; i < 4; ++i) {
-      int nx = gridX + dx[i];
-      int ny = gridY + dy[i];
-      int cell = maze->getCell(nx, ny);
-
-      bool isDoor = false;
-      if (m_areaState == AreaState::CORRIDOR && cell == Maze::CELL_ROOM) {
-        isDoor = true;
-      } else if (m_areaState == AreaState::ROOM &&
-                 cell == Maze::CELL_CORRIDOR) {
-        isDoor = true;
-      }
-
-      if (isDoor) {
-        if (validDoorCount == doorIndexToEnter) {
-          if (m_areaState == AreaState::CORRIDOR) {
-            m_areaState = AreaState::ROOM;
-          } else {
-            m_areaState = AreaState::CORRIDOR;
-          }
-          // Snap player over the threshold
-          m_position.x = nx * maze->getCellSize() + maze->getCellSize() / 2.0f;
-          m_position.y = ny * maze->getCellSize() + maze->getCellSize() / 2.0f;
-          break; // Only enter one door per frame
-        }
-        validDoorCount++;
+  // Doors exist only in the maze. The corridor/room seal is a wall to walking,
+  // so going through one is a step across, made for him.
+  if (canMove && (in.door1 || in.door2)) {
+    if (const Maze *maze = world.asMaze()) {
+      const std::vector<Vector2> doors = doorsBeside(*maze);
+      const size_t which = in.door2 ? 1 : 0;
+      if (which < doors.size()) {
+        const float cell = (float)maze->getCellSize();
+        m_body.pos = {(maze->toGridX(m_body.pos.x) + doors[which].x + 0.5f) * cell,
+                      (maze->toGridY(m_body.pos.y) + doors[which].y + 0.5f) * cell};
+        m_body.area = m_body.area == AreaState::ROOM ? AreaState::CORRIDOR
+                                                     : AreaState::ROOM;
       }
     }
   }
+  if (canMove && in.pickup)
+    pickupItem(world);
 
-  // 2. THE "SLIDE" COLLISION METHOD
-  // Instead of updating X and Y simultaneously and getting stuck on corners,
-  // we step one axis at a time.
-
-  // Step 1: Move on the X axis, then check if we hit a wall and resolve it.
-  m_position.x += velocity.x * dt;
-  resolveCollision(world);
-
-  // Step 2: Move on the Y axis, then check if we hit a wall and resolve it.
-  m_position.y += velocity.y * dt;
-  resolveCollision(world);
-
-
+  const float step = m_swing.sweeping() ? kStepIn : 0.0f;
+  m_body.move(world, {(dir.x * speed + m_swing.aim.x * step + m_shove.x) * dt,
+                      (dir.y * speed + m_swing.aim.y * step + m_shove.y) * dt});
+  const float fade = std::exp(-12.0f * dt);
+  m_shove = {m_shove.x * fade, m_shove.y * fade};
 }
 
-// ============================================================================
-// Collision Resolution
-// ============================================================================
-void Player::resolveCollision(const World &world) {
-  // To avoid checking every wall in the giant maze (O(V)), we only check the
-  // grid cells immediately surrounding the player's current bounding box.
-
-  const Maze *maze = world.asMaze();
-  int cellSize = world.getCellSize();
-
-  // Calculate the player's bounding box in pixel coordinates
-  float minX = m_position.x - m_radius;
-  float maxX = m_position.x + m_radius;
-  float minY = m_position.y - m_radius;
-  float maxY = m_position.y + m_radius;
-
-  // Convert pixel coordinates to Maze Grid Coordinates
-  // We use floor() to safely handle negative values if the player goes out of
-  // bounds.
-  int startGridX = world.toGridX(minX);
-  int endGridX = world.toGridX(maxX);
-  int startGridY = world.toGridY(minY);
-  int endGridY = world.toGridY(maxY);
-
-  // Loop through these nearby grid cells
-  for (int y = startGridY; y <= endGridY; ++y) {
-    for (int x = startGridX; x <= endGridX; ++x) {
-
-      // Walls, props and placed items, plus - in the maze - whichever side
-      // of the room/corridor seal the player is not on.
-      bool isSolid = world.isSolid(x, y) ||
-                     (maze && maze->isSealedFrom(x, y, m_areaState));
-
-      if (isSolid) {
-
-        // Define the AABB (Axis-Aligned Bounding Box) for this specific wall
-        // cell
-        Rectangle wallRect = {
-            static_cast<float>(x * cellSize), static_cast<float>(y * cellSize),
-            static_cast<float>(cellSize), static_cast<float>(cellSize)};
-
-        // Dynamically shrink the bounding box for cupboards so the player can
-        // walk closer to the front
-        if (maze && maze->getItem(x, y) == ItemType::CUPBOARD) {
-          bool wallAbove = maze->getCell(x, y - 1) == Maze::CELL_WALL;
-          bool wallRight = maze->getCell(x + 1, y) == Maze::CELL_WALL;
-          bool wallLeft = maze->getCell(x - 1, y) == Maze::CELL_WALL;
-
-          float shrinkAmount = 14.0f;
-          if (wallAbove) {
-            // Facing down (front is bottom edge) -> shrink height
-            wallRect.height -= shrinkAmount;
-          } else if (wallRight) {
-            // Facing left (front is left edge) -> shift right, shrink width
-            wallRect.x += shrinkAmount;
-            wallRect.width -= shrinkAmount;
-          } else if (wallLeft) {
-            // Facing right (front is right edge) -> shrink width
-            wallRect.width -= shrinkAmount;
-          }
-        }
-
-        // 3. CIRCLE-TO-AABB MATH (Radial Push)
-        // Find the closest point on the wall's rectangle to the player's center
-        float closestX =
-            std::clamp(m_position.x, wallRect.x, wallRect.x + wallRect.width);
-        float closestY =
-            std::clamp(m_position.y, wallRect.y, wallRect.y + wallRect.height);
-
-        // Calculate the distance vector from the closest point to the player's
-        // center
-        float dx = m_position.x - closestX;
-        float dy = m_position.y - closestY;
-
-        // Use squared distance to avoid expensive sqrt() unless necessary
-        float distanceSq = dx * dx + dy * dy;
-
-        // If the squared distance is less than the squared radius, we have a
-        // collision!
-        if (distanceSq > 0.0f && distanceSq < m_radius * m_radius) {
-          float distance = std::sqrt(distanceSq);
-          float overlap = m_radius - distance;
-
-          // Push the player out exactly along the penetration vector
-          m_position.x += (dx / distance) * overlap;
-          m_position.y += (dy / distance) * overlap;
-        } else if (distanceSq == 0.0f) {
-          // Extremely rare edge case: player center is perfectly inside the
-          // wall. Just push them up out of it to avoid a divide-by-zero.
-          m_position.y -= m_radius;
-        }
-      }
-    }
+// It heals, and is gone from the bag, only at the end - and only if it is
+// still where it was when he began.
+void Player::updateHealing(float dt) {
+  if (m_healTime < 0.0f)
+    return;
+  m_healTime += dt;
+  if (m_vitals.dead() || !isHealing(m_inventory[m_healSlot].type)) {
+    m_healTime = -1.0f;
+  } else if (m_healTime >= Vitals::kHealSeconds) {
+    m_healTime = -1.0f;
+    m_vitals.heal(Vitals::kMushroomHeal);
+    destroyItem(m_healSlot);
   }
 }
 
+bool Player::startSwing(Vector2 dir) {
+  if (m_wielded == ItemType::NONE || !m_swing.ready() || isPassingOut() ||
+      m_healTime >= 0.0f ||
+      !m_vitals.spend(Vitals::kSwingCost))
+    return false;
+  m_swing.begin(dir);
+  return true;
+}
+
+bool Player::takeHit(float damage, Vector2 shove, const char *cause) {
+  if (m_sinceHit < kUntouchable || m_vitals.dead())
+    return false;
+  hurt(damage, cause);
+  m_shove = shove;
+  m_sinceHit = 0.0f;
+  return true;
+}
+
+void Player::teleport(Vector2 newPos, AreaState newState) {
+  m_body.pos = newPos;
+  m_body.area = newState;
+}
+
 // ============================================================================
-// Door Interaction Check
+// Doors
 // ============================================================================
+std::vector<Vector2> Player::doorsBeside(const Maze &maze) const {
+  const int x = maze.toGridX(m_body.pos.x), y = maze.toGridY(m_body.pos.y);
+  const int other = m_body.area == AreaState::ROOM ? Maze::CELL_CORRIDOR
+                                                   : Maze::CELL_ROOM;
+  std::vector<Vector2> doors;
+  for (Vector2 d : {Vector2{0, -1}, Vector2{0, 1}, Vector2{-1, 0}, Vector2{1, 0}})
+    if (maze.getCell(x + (int)d.x, y + (int)d.y) == other)
+      doors.push_back(d);
+  return doors;
+}
+
 int Player::getAvailableDoors(const Maze &maze) const {
-  int gridX = maze.toGridX(m_position.x);
-  int gridY = maze.toGridY(m_position.y);
+  return (int)doorsBeside(maze).size();
+}
 
-  int dx[] = {0, 0, -1, 1};
-  int dy[] = {-1, 1, 0, 0};
-
-  int count = 0;
-  for (int i = 0; i < 4; ++i) {
-    int nx = gridX + dx[i];
-    int ny = gridY + dy[i];
-    int cell = maze.getCell(nx, ny);
-
-    if (m_areaState == AreaState::CORRIDOR && cell == Maze::CELL_ROOM)
-      count++;
-    else if (m_areaState == AreaState::ROOM && cell == Maze::CELL_CORRIDOR)
-      count++;
-  }
-  return count;
+int Player::facedDoor(const Maze &maze) const {
+  const std::vector<Vector2> doors = doorsBeside(maze);
+  for (size_t i = 0; i < doors.size() && i < 2; ++i)
+    if (towards(doors[i], m_facingDirection) == m_facingDirection)
+      return (int)i;
+  return doors.empty() ? -1 : 0;
 }
 
 // ============================================================================
@@ -375,70 +194,58 @@ void Player::blankMap(int mapId) {
       slot.instanceId = 0;
 }
 
-bool Player::pickupItem(World &world) {
-  int px = world.toGridX(m_position.x);
-  int py = world.toGridY(m_position.y);
-  Maze *maze = world.asMaze();
-
-  ItemType typeToPickup = ItemType::NONE;
-  int targetX = px;
-  int targetY = py;
-
-  // Search a 3x3 area around the player for a pickupable item
-  for (int y = py - 1; y <= py + 1 && typeToPickup == ItemType::NONE; ++y) {
-    for (int x = px - 1; x <= px + 1 && typeToPickup == ItemType::NONE; ++x) {
-      ItemType type = world.getItem(x, y);
-      if (type != ItemType::NONE && ItemDatabase::getDef(type).isPickable) {
-        typeToPickup = type;
-        targetX = x;
-        targetY = y;
-
-        if (type == ItemType::MAGIC_MUSHROOM && !m_hasPickedUpMushroomEver) {
-          m_hasPickedUpMushroomEver = true;
-          m_eventMushroomFirstPickup = true;
-        }
-      }
+Player::Find Player::findPickup(const World &world) const {
+  const int px = world.toGridX(m_body.pos.x), py = world.toGridY(m_body.pos.y);
+  for (int y = py - 1; y <= py + 1; ++y)
+    for (int x = px - 1; x <= px + 1; ++x) {
+      const ItemType type = world.getItem(x, y);
+      if (type != ItemType::NONE && ItemDatabase::getDef(type).isPickable)
+        return {type, x, y};
     }
+
+  // The magic book, if he faces the table it lies on. The table covers the
+  // book's cell and one more: to the left in state 1, above in state 3.
+  const Maze *maze = world.asMaze();
+  if (maze && maze->isMagicBookSpawned()) {
+    int fx = px, fy = py;
+    switch (m_facingDirection) {
+    case FacingDirection::UP: --fy; break;
+    case FacingDirection::DOWN: ++fy; break;
+    case FacingDirection::LEFT: --fx; break;
+    case FacingDirection::RIGHT: ++fx; break;
+    }
+    const int bx = maze->getMagicBookX(), by = maze->getMagicBookY();
+    const int state = maze->getItemState(bx, by);
+    if ((fx == bx && fy == by) || (state == 1 && fx == bx - 1 && fy == by) ||
+        (state == 3 && fx == bx && fy == by - 1))
+      return {ItemType::MAGIC_BOOK_OF_MAPS, 0, 0};
   }
+  return {};
+}
 
-  // Check for Magic Book of Maps in front of player
-  if (typeToPickup == ItemType::NONE && maze && maze->isMagicBookSpawned()) {
-    int faceX = px, faceY = py;
-    if (m_facingDirection == FacingDirection::UP) faceY--;
-    else if (m_facingDirection == FacingDirection::DOWN) faceY++;
-    else if (m_facingDirection == FacingDirection::LEFT) faceX--;
-    else if (m_facingDirection == FacingDirection::RIGHT) faceX++;
-    
-    int bookX = maze->getMagicBookX();
-    int bookY = maze->getMagicBookY();
-    
-    // The table occupies (bookX, bookY) and another adjacent tile.
-    // If state == 1 (Horizontal Right), the table is at (bookX-1, bookY) and (bookX, bookY)
-    // If state == 3 (Vertical Bottom), the table is at (bookX, bookY-1) and (bookX, bookY)
-    int state = maze->getItemState(bookX, bookY);
-    bool facingBook = false;
-    
-    if (faceX == bookX && faceY == bookY) {
-      facingBook = true;
-    } else if (state == 1 && faceX == bookX - 1 && faceY == bookY) {
-      facingBook = true;
-    } else if (state == 3 && faceX == bookX && faceY == bookY - 1) {
-      facingBook = true;
-    }
-    
-    if (facingBook) {
-      typeToPickup = ItemType::MAGIC_BOOK_OF_MAPS;
-      targetX = -1; // Special flag so we don't clear from m_items
-    }
-  }
-
-  if (typeToPickup == ItemType::NONE || !addItem(typeToPickup))
+bool Player::canPickUp(const World &world) const {
+  const ItemType type = findPickup(world).type;
+  if (type == ItemType::NONE)
     return false;
-  if (targetX != -1)
-    world.setItem(targetX, targetY, ItemType::NONE);
-  if (typeToPickup == ItemType::MAGIC_BOOK_OF_MAPS) {
-    maze->despawnMagicBook();
+  const int most = ItemDatabase::getDef(type).maxStackSize;
+  return std::any_of(m_inventory.begin(), m_inventory.end(), [&](const InventorySlot &s) {
+    return s.type == ItemType::NONE || (s.type == type && s.count < most);
+  });
+}
+
+bool Player::pickupItem(World &world) {
+  const Find find = findPickup(world);
+  if (find.type == ItemType::MAGIC_MUSHROOM && !m_hasPickedUpMushroomEver) {
+    m_hasPickedUpMushroomEver = true;
+    m_events.push_back(PlayerEvent::MAGIC_MUSHROOM_FOUND);
+  }
+  if (find.type == ItemType::NONE || !addItem(find.type))
+    return false;
+  if (find.type == ItemType::MAGIC_BOOK_OF_MAPS) {
+    world.asMaze()->despawnMagicBook();
     m_hasPickedUpMagicBook = true;
+  } else {
+    world.setItem(find.x, find.y, ItemType::NONE);
   }
   return true;
 }
@@ -449,8 +256,8 @@ void Player::dropItem(World &world, int slotIndex) {
   if (m_inventory[slotIndex].type == ItemType::NONE)
     return;
 
-  int gridX = world.toGridX(m_position.x);
-  int gridY = world.toGridY(m_position.y);
+  int gridX = world.toGridX(m_body.pos.x);
+  int gridY = world.toGridY(m_body.pos.y);
 
   int outX, outY;
   // Try to find nearest empty cell up to radius 2
@@ -475,18 +282,12 @@ void Player::consumeItem(int slotIndex) {
 
   if (type == ItemType::MUSHROOM) {
     // Not worth wasting on a full bar.
-    if (m_vitals.health < 1.0f) {
-      m_vitals.heal(Vitals::kMushroomHeal);
-      destroyItem(slotIndex);
+    if (m_vitals.health < 1.0f && m_healTime < 0.0f && !isPassingOut()) {
+      m_healTime = 0.0f; // updateHealing finishes it
+      m_healSlot = slotIndex;
     }
   } else if (type == ItemType::MAGIC_MUSHROOM) {
-    m_kickInTimers.push_back(40.0f);
-    m_mushroomsEatenThisTrip++;
-    m_eventMushroomConsumed = true;
-
-    if (m_mushroomsEatenThisTrip == 3) {
-      m_eventMushroomThree = true;
-    }
+    m_trip.eat(m_events);
 
     m_inventory[slotIndex].count--;
     if (m_inventory[slotIndex].count <= 0) {
@@ -498,14 +299,14 @@ void Player::consumeItem(int slotIndex) {
       // It's a new map, draw it instantly
       m_inventory[slotIndex].instanceId = m_nextMapInstanceId++;
       m_lastConsumedMapId = m_inventory[slotIndex].instanceId;
-      m_eventMapCrafted = true; // Use same event to trigger instant draw
+      m_events.push_back(PlayerEvent::MAP_CRAFTED); // draws it
     } else {
       // It's already drawn, open it
       m_lastConsumedMapId = m_inventory[slotIndex].instanceId;
-      m_eventMapOpened = true;
+      m_events.push_back(PlayerEvent::MAP_OPENED);
     }
   } else if (type == ItemType::MAGIC_BOOK_OF_MAPS) {
-    m_eventMagicBookOpened = true;
+    m_events.push_back(PlayerEvent::BOOK_OPENED);
   }
 }
 
@@ -549,65 +350,6 @@ void Player::swapSlots(int slotIndex1, int slotIndex2) {
     // Standard swap
     std::swap(m_inventory[slotIndex1], m_inventory[slotIndex2]);
   }
-}
-
-// ============================================================================
-// debugForceTrip / debugEndTrip - Developer overrides for the trip state
-// ============================================================================
-// Jumps straight to the "full trip" branch of getMushroomEffectStrength() by
-// clearing the pending kick-in timers and setting the duration directly.
-// Raising m_eventMushroomFullTripStarted means the real downstream chain still
-// fires (including the 1-in-3 magic book roll), so this exercises the genuine
-// code path rather than a parallel one.
-// ============================================================================
-void Player::debugForceTrip(float seconds) {
-  m_kickInTimers.clear();
-  m_isPassingOut = false;
-  m_passOutTimer = 0.0f;
-  m_isFadingIn = false;
-  m_tripDurationRemaining = seconds;
-  m_eventMushroomFullTripStarted = true;
-}
-
-void Player::debugEndTrip() {
-  m_kickInTimers.clear();
-  m_tripDurationRemaining = 0.0f;
-  m_isPassingOut = false;
-  m_passOutTimer = 0.0f;
-}
-
-float Player::getMushroomEffectStrength() const {
-  if (m_isPassingOut) {
-    if (m_passOutTimer > 5.0f)
-      return 1.0f;
-    else
-      return 0.0f;
-  }
-
-  if (m_tripDurationRemaining > 0.0f) {
-    if (m_tripDurationRemaining < 20.0f && m_kickInTimers.empty()) {
-      return m_tripDurationRemaining / 20.0f; // Fade out
-    }
-    return 1.0f; // Full trip
-  }
-
-  if (!m_kickInTimers.empty()) {
-    float minTimer = 999.0f;
-    for (float t : m_kickInTimers)
-      if (t < minTimer)
-        minTimer = t;
-
-    if (minTimer <= 20.0f) {
-      return 1.0f - (minTimer / 20.0f); // Fade in
-    }
-  }
-
-  return 0.0f;
-}
-
-void Player::teleport(Vector2 newPos, AreaState newState) {
-  m_position = newPos;
-  m_areaState = newState;
 }
 
 // ============================================================================
@@ -702,7 +444,7 @@ bool Player::craftItem(const Recipe& recipe) {
             if (recipe.result == ItemType::MAP) {
                 slot.instanceId = m_nextMapInstanceId++;
                 m_lastConsumedMapId = slot.instanceId;
-                m_eventMapCrafted = true; // Use event to trigger instant draw
+                m_events.push_back(PlayerEvent::MAP_CRAFTED); // draws it
             }
             break;
         }

@@ -1,0 +1,21 @@
+# The dark family on seed 1: they wake in a radiated room, and going out by the
+# door does not stop them. Outside the light there is only a pair of eyes.
+seed 1
+world maze
+spawn 240 100
+window 1280 720
+scale 1.5
+give BAT
+
+wait 60
+checkpoint room             # radiationLevel 1; STALKER, HUNTER... all awake
+press E                     # the door
+wait 45
+checkpoint corridor         # areaState CORRIDOR
+hold W 12
+hold A+SHIFT 70
+wait 50
+checkpoint followed         # mobs with inRoom false; behind him, only eyes
+wait 60
+checkpoint caught
+end

@@ -75,6 +75,7 @@ private:
   // `below` null: the surface ends. Otherwise the rooms they come out in.
   void drawEntrancesSection(Player &player, const Overworld &world,
                             const Underworld *below);
+  void drawMobsSection();
   void drawLandmarksSection(Player &player, const Overworld &world);
   void drawIslandMapSection(Player &player, Overworld &world, const Calendar &cal);
   void requestTeleport(int x, int y) {

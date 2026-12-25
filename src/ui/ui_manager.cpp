@@ -24,6 +24,20 @@ UIManager::~UIManager() {
   }
 }
 
+void UIManager::reset() {
+  for (auto &pair : m_drawnMaps)
+    UnloadRenderTexture(pair.second.texture);
+  m_drawnMaps.clear();
+  m_activePopups.clear();
+  m_prompt.clear();
+  m_inventoryOpen = m_showFullscreenMap = false;
+  closeCupboard();
+  setHeldSlotIndex(-1);
+  m_activeHotbarSlot = 0;
+  m_selectedCraftingRecipeIdx = -1;
+  m_magicBookMapDirty = true;
+}
+
 void UIManager::update(float dt) {
   m_simTime += dt;
 
@@ -75,12 +89,12 @@ void UIManager::render(Player &player, World &world,
   // 2. Door prompt (special hardcoded logic for now)
   int doorCount = maze ? player.getAvailableDoors(*maze) : 0;
   if (doorCount == 1) {
-    const char *msg = "Press 'K' to use door";
+    const char *msg = "Press E to use the door";
     int textWidth = MeasureText(msg, 30 * scale);
     DrawText(msg, (screenW - textWidth) / 2, screenH - (115 * scale),
              30 * scale, WHITE);
   } else if (doorCount >= 2) {
-    const char *msg = "Press 'K' for door 1, press 'L' for door 2";
+    const char *msg = "Press E to use the door you face";
     int textWidth = MeasureText(msg, 30 * scale);
     DrawText(msg, (screenW - textWidth) / 2, screenH - (115 * scale),
              30 * scale, WHITE);
@@ -377,6 +391,8 @@ void UIManager::handleInventoryInput(Player &player, World &world,
       }
       if (leftClick) {
         applySlotClick(i, true, player, maze);
+      } else if (m_heldSlotIndex == -1 && maze) {
+        takeFromCupboard(i, player, *maze);
       }
       return;
     }
@@ -453,7 +469,21 @@ void UIManager::handleSlotNavigation(const InputState &in) {
       if (in.hotbar[i])
         m_activeHotbarSlot = i;
     }
+    if (in.wheel != 0) {
+      // Round and round; the second % is for scrolling back past the first.
+      const int slot = (m_activeHotbarSlot + in.wheel) % HOTBAR_SLOTS;
+      m_activeHotbarSlot = (slot + HOTBAR_SLOTS) % HOTBAR_SLOTS;
+    }
   }
+}
+
+void UIManager::takeFromCupboard(int index, Player &player, Maze &maze) {
+  InventorySlot &slot =
+      maze.getCupboardInventory(m_openedCupboardX, m_openedCupboardY)[index];
+  // A drawn map is that map and no other, so it moves by hand.
+  while (slot.type != ItemType::NONE && slot.instanceId == 0 && player.addItem(slot.type))
+    if (--slot.count <= 0)
+      slot = {};
 }
 
 // ============================================================================

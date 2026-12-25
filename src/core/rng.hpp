@@ -37,6 +37,8 @@ enum class Stream : uint32_t {
   DROUGHT = 9,           // index = the summer: is it dry, what does it expose
   STICK_SNAP = 10,       // does the stick in a hatch snap in a storm
   LANDMARKS = 11,        // which, and where on the island they stand
+  MOBS = 12,             // index = maze shifts: who lives where, and their whims
+  NEXT_RUN = 13,         // the seed of the run after this one
 };
 
 inline uint32_t streamSeed(uint32_t runSeed, Stream stream,

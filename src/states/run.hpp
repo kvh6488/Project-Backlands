@@ -3,6 +3,9 @@
 #include "core/capture.hpp"
 #include "core/debug_log.hpp"
 #include "core/rng.hpp"
+#include "audio/music_mix.hpp"
+#include "audio/sound_cue.hpp"
+#include "entities/mobs.hpp"
 #include "entities/player.hpp"
 #include "world/calendar.hpp"
 #include "world/overworld.hpp"
@@ -42,6 +45,13 @@ struct Run {
   Calendar calendar;
   // One random stream per gameplay system (core/rng.hpp).
   rng::Streams streams;
+  // Who is in the maze. Fills itself when first updated and after each shift.
+  // What made a noise this tick. Application plays them, and empties it.
+  std::vector<SoundCue> sounds;
+  // What the music should answer. Cleared before each tick; a state that says
+  // nothing gets silence.
+  Mood mood;
+  Mobs mobs;
 
   // The maze needs the island first: where its entrances stand decides which
   // rooms they come out in.
@@ -75,6 +85,7 @@ struct Run {
   // Things said once per run, not once per visit to a world.
   bool saidLisa = false;
   bool saidDarkCorridor = false;
+  bool saidUnarmed = false;
 
   // One tick of run time. Every state calls this exactly once per update, so
   // the clock runs at one rate in both worlds. Anything that must carry on
@@ -127,6 +138,7 @@ struct Run {
     if (m_overworld)
       *m_overworld = Overworld(newSeed);
     m_underworld.reset();
+    mobs = Mobs{};
     stirDay = entryDay = -1;
     m_stickAtRisk = m_droughtSeen = -1;
     saidLisa = false;

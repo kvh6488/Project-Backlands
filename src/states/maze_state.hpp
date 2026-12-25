@@ -7,7 +7,9 @@
 #include "entities/player.hpp"
 #include "render/player_renderer.hpp"
 #include "render/entrance_renderer.hpp"
+#include "render/hit_effects.hpp"
 #include "render/item_renderer.hpp"
+#include "render/mob_renderer.hpp"
 #include "raylib.h"
 #include "states/game_state.hpp"
 #include "states/state_common.hpp"
@@ -49,6 +51,16 @@ public:
 
 private:
   void handleInput(const InputState &in);
+  // The hardware's input with the action key resolved, and none once he is dead.
+  InputState readInput(InputState in) const;
+  // One tick of him and the mobs. Skipped while a blow holds everything still.
+  // `placing`: this tick's click was for putting something down.
+  void updateFight(float dt, const InputState &in, bool placing);
+  void hearImpact(const Impact &hit);
+  void updateRadiation(float dt, int x, int y);
+  void answerPlayerEvents();
+  // The debug panel's buttons.
+  void answerDevPanel();
   // Offers the ladder, duct or lift beside the player, and takes it on O.
   void useWayUp(const InputState &in);
   // One tick of the walk through an entrance, and the state switch at its end.
@@ -93,6 +105,8 @@ private:
   ItemRenderer m_itemRenderer;
   PlayerRenderer m_playerRenderer;
   EntranceRenderer m_entranceRenderer;
+  MobRenderer m_mobRenderer;
+  HitEffects m_effects;
   DrawQueue m_drawQueue; // the Y-sorted pass: player + furniture
 
   // --- Visual Effects ---
@@ -122,4 +136,9 @@ private:
   // --- State flags for Popups ---
   bool m_inRadiationZone = false;
   bool m_isDroppingItem = false;
+
+  // --- Fighting ---
+  float m_keptClick = 0.0f; // see fight() in state_common.hpp
+  InputState m_late;        // presses that came while everything stood still
+  float m_dying = -1.0f;    // seconds since he died, or below 0
 };

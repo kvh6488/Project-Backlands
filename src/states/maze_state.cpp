@@ -1,5 +1,6 @@
 #include "core/window_state.hpp"
 #include "states/maze_state.hpp"
+#include "states/death_state.hpp"
 #include "states/entrance_rules.hpp"
 #include "states/overworld_state.hpp"
 #include "render/theme.hpp"
@@ -44,6 +45,14 @@ void MazeState::placePlayer() {
   }
   // Place, never rebuild: the player belongs to the Run, bag and all.
   m_player.teleport(pos, area);
+  // Unarmed, he can only run - so there is always a bat not far off.
+  if (!m_player.hasIngredient(ItemType::BAT)) {
+    m_underworld.leaveBatNear(m_maze.toGridX(pos.x), m_maze.toGridY(pos.y));
+    if (!m_run.saidUnarmed && m_arrival.at != Arrival::At::TILE) {
+      m_run.saidUnarmed = true;
+      m_uiManager.say("I've nothing to defend myself with. I should check the cupboards.", 7.0f);
+    }
+  }
   m_devPanel.setSeed(m_run.seed);
   markMapsDirty(); // the maze may have shifted since it was last drawn
 }
@@ -74,6 +83,7 @@ void MazeState::onEnter() {
   m_itemRenderer.loadTextures();
   m_playerRenderer.loadTextures();
   m_entranceRenderer.loadTextures();
+  m_mobRenderer.loadTextures();
 
   // 2. Place the player. The maze itself is the Run's, already built.
   placePlayer();
@@ -100,12 +110,23 @@ void MazeState::onExit() {
   UnloadShader(m_tripShader);
 }
 
-void MazeState::update(float dt, const InputState &in) {
-  runDevClock(m_run, m_devPanel, true);
-  if (in.toggleFullscreen) {
-    toggleFullscreen();
+// Over a map the action key puts the map away. A cupboard he faces or a way up
+// beside him comes before whatever lies at his feet.
+InputState MazeState::readInput(InputState in) const {
+  if (m_dying >= 0.0f)
+    return {};
+  if (m_uiManager.isFullscreenMapOpen()) {
+    in.use = in.use || in.action;
+    in.action = false;
   }
+  const Vector2 pos = m_player.getPosition();
+  const bool wayUp =
+      m_player.getAreaState() == AreaState::ROOM &&
+      m_underworld.landingBeside(m_maze.toGridX(pos.x), m_maze.toGridY(pos.y)) >= 0;
+  return resolveAction(in, wayUp || m_focusedCupboardX != -1, m_player, m_maze);
+}
 
+void MazeState::answerDevPanel() {
   if (m_devPanel.triggerSwitchWorld()) {
     m_devPanel.clearSwitchWorld();
     requestState(std::make_unique<OverworldState>(
@@ -115,11 +136,132 @@ void MazeState::update(float dt, const InputState &in) {
     m_devPanel.clearKit();
     giveKit(m_player);
   }
-
   if (m_devPanel.triggerTicTacToeRegen()) {
     shiftZones();
     m_devPanel.clearTicTacToeRegen();
   }
+  // Force a book, bypassing the whole ritual.
+  if (m_devPanel.triggerMagicBookSpawn()) {
+    m_devPanel.clearMagicBookSpawn();
+    attemptMagicBookSpawn();
+  }
+  if (m_devPanel.triggerForceTrip()) {
+    m_devPanel.clearForceTrip();
+    m_player.debugForceTrip(60.0f);
+    debuglog::log("TRIP", "forced full trip for 60s");
+  }
+  if (m_devPanel.triggerEndTrip()) {
+    m_devPanel.clearEndTrip();
+    m_player.debugEndTrip();
+    debuglog::log("TRIP", "trip ended by debug panel");
+  }
+
+  auto jumpTo = [&](int tx, int ty) {
+    if (!m_maze.nearestOpenCell(tx, ty, 16))
+      return;
+    const float cell = (float)m_maze.getCellSize();
+    m_player.teleport({tx * cell + cell / 2.0f, ty * cell + cell / 2.0f},
+                      m_maze.getCell(tx, ty) == Maze::CELL_CORRIDOR
+                          ? AreaState::CORRIDOR
+                          : AreaState::ROOM);
+    debuglog::log("DEV", "teleported to (%d, %d)", tx, ty);
+  };
+  // Minimap click. Walls snap to the nearest floor.
+  if (m_devPanel.triggerTeleport()) {
+    m_devPanel.clearTeleport();
+    jumpTo(m_devPanel.teleportX(), m_devPanel.teleportY());
+  }
+  using Jump = DevPanel::MobJump;
+  const Jump jump = m_devPanel.takeMobJump();
+  if (jump != Jump::NONE) {
+    const Mob *nearest = nullptr;
+    float best = 0.0f;
+    for (const Mob &mob : m_run.mobs.all()) {
+      const bool wanted = jump == Jump::PALE_GIANT   ? mob.type == MobType::PALE_GIANT
+                          : jump == Jump::HOODED_ONE ? mob.type == MobType::HOODED_ONE
+                                                     : isDark(mob.type) == (jump == Jump::DARK);
+      const Vector2 d = Mobs::between(m_maze, m_player.getPosition(), mob.body.pos);
+      const float far = d.x * d.x + d.y * d.y;
+      // Not the room he is standing in, so that pressing it again moves on.
+      if (wanted && far > 400.0f * 400.0f && (!nearest || far < best)) {
+        nearest = &mob;
+        best = far;
+      }
+    }
+    if (nearest)
+      jumpTo(m_maze.toGridX(nearest->body.pos.x) - 4, m_maze.toGridY(nearest->body.pos.y));
+  }
+}
+
+void MazeState::updateFight(float dt, const InputState &pressed, bool placing) {
+  InputState in = pressed;
+  if (m_effects.frozen()) {
+    m_late.pickup |= in.pickup;
+    m_late.door1 |= in.door1;
+    m_late.door2 |= in.door2;
+    return;
+  }
+  in.pickup |= m_late.pickup;
+  in.door1 |= m_late.door1;
+  in.door2 |= m_late.door2;
+  m_late = {};
+
+  const bool free = !m_uiManager.isInventoryOpen() &&
+                    !m_uiManager.isFullscreenMapOpen() && m_dying < 0.0f;
+  fight(m_player, m_uiManager, in,
+        GetScreenToWorld2D(windowToCanvas(in.mouse), m_camera),
+        free && !placing, dt, m_keptClick);
+  m_player.update(m_maze, dt, in, free);
+  hearPlayer(m_run, dt);
+  m_playerRenderer.update(dt, m_player);
+  m_run.mobs.update(dt, m_underworld, m_run.seed, m_player);
+  for (const Impact &hit : m_run.mobs.takeImpacts()) {
+    m_effects.take(hit);
+    hearImpact(hit);
+  }
+  for (SoundCue &cue : m_run.mobs.takeSounds())
+    m_run.sounds.push_back(std::move(cue));
+}
+
+// A blow is two sounds at once: the weight of it, and what it broke.
+void MazeState::hearImpact(const Impact &hit) {
+  const Vector2 from = Mobs::between(m_maze, m_player.getPosition(), hit.pos);
+  auto hear = [&](const char *cue, float pitch = 1.0f) {
+    m_run.sounds.push_back({cue, from, pitch});
+  };
+  switch (hit.kind) {
+  case Impact::Kind::HIT:
+    hear("bat_thud");
+    hear("bat_crack");
+    break;
+  case Impact::Kind::KILL:
+    hear("bat_thud", 0.85f);
+    hear("bat_kill");
+    break;
+  case Impact::Kind::BOSS_KILL:
+    hear("bat_thud", 0.7f);
+    hear("boss_kill", 0.8f);
+    break;
+  case Impact::Kind::PLAYER_HURT:
+    hear("player_hurt");
+    break;
+  case Impact::Kind::SLAM:
+    hear("slam_thud", 0.8f);
+    hear("slam_rubble", 0.8f);
+    break;
+  case Impact::Kind::BOLT:
+    hear("bolt_burst");
+    break;
+  }
+}
+
+void MazeState::update(float dt, const InputState &pressed) {
+  runDevClock(m_run, m_devPanel, true);
+  if (pressed.toggleFullscreen) {
+    toggleFullscreen();
+  }
+  answerDevPanel();
+  const InputState in = readInput(pressed);
 
   if (m_renderSettings.lightSettingsChanged) {
     m_renderer.updateLightSettings(m_renderSettings.lightConeAngle,
@@ -134,12 +276,13 @@ void MazeState::update(float dt, const InputState &in) {
   if (m_travel.active()) {
     updateTravel(dt);
   } else {
+    const bool placing = m_isDroppingItem;
     handleInput(in);
-    m_player.update(m_maze, dt, in,
-                    !m_uiManager.isInventoryOpen() &&
-                        !m_uiManager.isFullscreenMapOpen());
-    m_playerRenderer.update(dt, m_player);
+    updateFight(dt, in, placing);
   }
+  m_effects.update(dt);
+  if (m_devPanel.untouchable())
+    m_player.vitals().health = 1.0f;
 
   int playerGridX = m_maze.toGridX(m_player.getPosition().x);
   int playerGridY = m_maze.toGridY(m_player.getPosition().y);
@@ -195,7 +338,7 @@ void MazeState::update(float dt, const InputState &in) {
       m_focusedCupboardX = lookGridX;
       m_focusedCupboardY = lookGridY;
       if (!m_uiManager.isCupboardInventoryOpen()) {
-        m_uiManager.showPopup("Press 'o' to search cupboard",
+        m_uiManager.showPopup("Press E to search the cupboard",
                               PopupType::SUBTLE_BOTTOM, 0.5f);
       }
     }
@@ -212,8 +355,9 @@ void MazeState::update(float dt, const InputState &in) {
   // canvas texels, which the integer blit then preserves.
   m_canvas = Viewport::canvasFor(GetScreenWidth(), GetScreenHeight(),
                                  m_renderSettings.blitScale);
-  m_camera.target = {std::round(m_player.getPosition().x),
-                     std::round(m_player.getPosition().y)};
+  const Vector2 shake = m_effects.cameraOffset();
+  m_camera.target = {std::round(m_player.getPosition().x) + shake.x,
+                     std::round(m_player.getPosition().y) + shake.y};
   m_camera.zoom = 1.0f;
   m_camera.offset = {std::floor(m_canvas.width / 2.0f),
                      std::floor(m_canvas.height / 2.0f)};
@@ -226,8 +370,46 @@ void MazeState::update(float dt, const InputState &in) {
                           PopupType::BOXED_BOTTOM, 4.0f);
   }
 
-  bool currentlyInRadiation =
-      m_maze.getRadiationLevel(playerGridX, playerGridY) > 0;
+  updateRadiation(dt, playerGridX, playerGridY);
+  if (!m_player.vitals().dead()) {
+    m_run.mood.below = true;
+    m_run.mood.radiated = m_inRadiationZone;
+    m_run.mood.flicker = m_radiationDarknessAlpha;
+    m_run.mobs.tell(m_maze, m_player, m_run.mood);
+  }
+  answerPlayerEvents();
+
+  if (m_maze.isMagicBookSpawned() && !m_devPanel.isMagicBookPinned() &&
+      m_player.getMushroomEffectStrength() < 1.0f) {
+    debuglog::log("BOOK", "despawned - trip strength fell below 1.0");
+    m_maze.despawnMagicBook();
+    m_devPanel.setMagicBookStatus("despawned: trip strength fell below 1.0");
+    markMapsDirty();
+  }
+
+  if (m_player.vitals().dead()) {
+    if (m_dying < 0.0f) {
+      debuglog::log("DEATH", "day %d, %d kills, killed by %s", m_run.calendar.day(),
+                    m_run.mobs.kills(), m_player.lastHarm());
+      m_run.sounds.push_back({"player_die"});
+      closeCupboard();
+      if (m_uiManager.isInventoryOpen())
+        m_uiManager.toggleInventory();
+    }
+    m_dying = std::max(0.0f, m_dying) + dt;
+    m_playerRenderer.setPose(dyingPose(m_dying));
+    if (m_dying >= kDyingSeconds)
+      requestState(std::make_unique<DeathState>(m_run, m_capture));
+  }
+
+  m_totalTime += dt;
+  m_uiManager.update(dt);
+}
+
+void MazeState::updateRadiation(float dt, int x, int y) {
+  const bool currentlyInRadiation = m_maze.getRadiationLevel(x, y) > 0;
+  if (currentlyInRadiation && !m_travel.active() && !m_player.vitals().dead())
+    m_player.hurt(dt / Vitals::kRadiationSeconds, "radiation");
   if (currentlyInRadiation && !m_inRadiationZone) {
     m_inRadiationZone = true;
     m_uiManager.showPopup("Radiation!", PopupType::HEADER_GREEN, 3.0f);
@@ -237,7 +419,7 @@ void MazeState::update(float dt, const InputState &in) {
 
   // --- Radiation Flicker Logic ---
   std::mt19937 &flickerRng = m_run.streams.radiationFlicker;
-  if (m_maze.getRadiationLevel(playerGridX, playerGridY) > 0) {
+  if (currentlyInRadiation) {
     m_radiationFlickerTimer += dt;
     if (m_radiationFlickerTimer > m_radiationNextFlickerTime) {
       float flickerDuration = 2.0f;
@@ -267,96 +449,57 @@ void MazeState::update(float dt, const InputState &in) {
     m_radiationFlickerTimer = 0.0f;
     m_radiationNextFlickerTime = (float)rng::range(flickerRng, 350, 550) / 100.0f;
   }
+}
 
-  // --- Check Player Events ---
-  if (m_player.pollEventMushroomFullTripStarted()) {
-    if (m_player.hasPickedUpMagicBook()) {
-      debuglog::log("BOOK", "skipped - already picked up this run");
-      m_devPanel.setMagicBookStatus("skipped: book already picked up");
-    } else if (rng::range(m_run.streams.magicBook, 0, 2) != 0) { // 33% chance
-      debuglog::log("BOOK", "skipped - lost the 1-in-3 roll");
-      m_devPanel.setMagicBookStatus("skipped: lost the 1-in-3 roll");
-    } else {
-      attemptMagicBookSpawn();
-    }
-  }
-
-  // Debug: force a spawn from the ImGui panel, bypassing the whole ritual.
-  if (m_devPanel.triggerMagicBookSpawn()) {
-    m_devPanel.clearMagicBookSpawn();
-    attemptMagicBookSpawn();
-  }
-
-  // Debug: minimap click. Walls snap to the nearest floor; the area follows
-  // the cell, as with the --spawn override.
-  if (m_devPanel.triggerTeleport()) {
-    m_devPanel.clearTeleport();
-    int tx = m_devPanel.teleportX(), ty = m_devPanel.teleportY();
-    if (m_maze.nearestOpenCell(tx, ty, 16)) {
-      const float cell = (float)m_maze.getCellSize();
-      m_player.teleport({tx * cell + cell / 2.0f, ty * cell + cell / 2.0f},
-                        m_maze.getCell(tx, ty) == Maze::CELL_CORRIDOR
-                            ? AreaState::CORRIDOR
-                            : AreaState::ROOM);
-      debuglog::log("DEV", "teleported to (%d, %d)", tx, ty);
-    }
-  }
-
-  // --- Debug trip controls ---
-  if (m_devPanel.triggerForceTrip()) {
-    m_devPanel.clearForceTrip();
-    m_player.debugForceTrip(60.0f);
-    debuglog::log("TRIP", "forced full trip for 60s");
-  }
-  if (m_devPanel.triggerEndTrip()) {
-    m_devPanel.clearEndTrip();
-    m_player.debugEndTrip();
-    debuglog::log("TRIP", "trip ended by debug panel");
-  }
-
-  if (m_maze.isMagicBookSpawned() && !m_devPanel.isMagicBookPinned() &&
-      m_player.getMushroomEffectStrength() < 1.0f) {
-    debuglog::log("BOOK", "despawned - trip strength fell below 1.0");
-    m_maze.despawnMagicBook();
-    m_devPanel.setMagicBookStatus("despawned: trip strength fell below 1.0");
-    markMapsDirty();
-  }
-
-  if (m_player.pollEventMapCrafted()) {
-    int gridX = m_maze.toGridX(m_player.getPosition().x);
-    int gridY = m_maze.toGridY(m_player.getPosition().y);
-    m_uiManager.markMapDrawn(m_player.getLastConsumedMapId(), m_maze, gridX,
-                             gridY, knownEntrances());
-  }
-
-  if (m_player.pollEventMapOpened()) {
-    m_uiManager.openFullscreenMap(m_player.getLastConsumedMapId());
+void MazeState::answerPlayerEvents() {
+  auto openMap = [&](int id) {
+    m_uiManager.openFullscreenMap(id);
     if (m_uiManager.isInventoryOpen())
       m_uiManager.toggleInventory();
-  }
-
-  if (m_player.pollEventMagicBookOpened()) {
-    m_uiManager.openFullscreenMap(-1);
-    if (m_uiManager.isInventoryOpen())
-      m_uiManager.toggleInventory();
-  }
-
-  showPlayerEvents(m_player, m_uiManager);
-  if (m_player.pollEventPassOutComplete()) {
-    const auto &rooms = m_maze.getRooms();
-    if (!rooms.empty()) {
-      int randomIdx = rng::range(m_run.streams.passOut, 0, (int)rooms.size() - 1);
-      const auto &room = rooms[randomIdx];
-      Vector2 newPos = {(room.x + room.width / 2.0f) * m_maze.getCellSize(),
-                        (room.y + room.height / 2.0f) * m_maze.getCellSize()};
-      m_player.teleport(newPos, AreaState::ROOM);
+  };
+  for (PlayerEvent event : m_player.takeEvents()) {
+    switch (event) {
+    case PlayerEvent::TRIP_FULL:
+      if (m_player.hasPickedUpMagicBook()) {
+        debuglog::log("BOOK", "skipped - already picked up this run");
+        m_devPanel.setMagicBookStatus("skipped: book already picked up");
+      } else if (rng::range(m_run.streams.magicBook, 0, 2) != 0) { // 33% chance
+        debuglog::log("BOOK", "skipped - lost the 1-in-3 roll");
+        m_devPanel.setMagicBookStatus("skipped: lost the 1-in-3 roll");
+      } else {
+        attemptMagicBookSpawn();
+      }
+      break;
+    case PlayerEvent::MAP_CRAFTED:
+      m_uiManager.markMapDrawn(m_player.getLastConsumedMapId(), m_maze,
+                               m_maze.toGridX(m_player.getPosition().x),
+                               m_maze.toGridY(m_player.getPosition().y),
+                               knownEntrances());
+      break;
+    case PlayerEvent::MAP_OPENED:
+      openMap(m_player.getLastConsumedMapId());
+      break;
+    case PlayerEvent::BOOK_OPENED:
+      openMap(-1);
+      break;
+    case PlayerEvent::PASSED_OUT: {
+      const auto &rooms = m_maze.getRooms();
+      if (!rooms.empty()) {
+        const auto &room =
+            rooms[rng::range(m_run.streams.passOut, 0, (int)rooms.size() - 1)];
+        const float cell = (float)m_maze.getCellSize();
+        m_player.teleport({(room.x + room.width / 2.0f) * cell,
+                           (room.y + room.height / 2.0f) * cell},
+                          AreaState::ROOM);
+      }
+      m_uiManager.showPopup("What a trip, where am I?", PopupType::BOXED_BOTTOM, 4.0f);
+      break;
     }
-    m_uiManager.showPopup("What a trip, where am I?", PopupType::BOXED_BOTTOM,
-                          4.0f);
+    default:
+      showPlayerEvent(event, m_uiManager);
+      break;
+    }
   }
-
-  m_totalTime += dt;
-  m_uiManager.update(dt);
 }
 
 // A map is a drawing of what he knew at the time: an entrance found later
@@ -384,7 +527,7 @@ void MazeState::updateTravel(float dt) {
     return;
   }
   if (m_travel.type() == EntranceType::SINKHOLE) {
-    m_player.vitals().hurt(Vitals::kFallDamage);
+    m_player.hurt(Vitals::kFallDamage, "the fall");
     m_uiManager.say("Ouch. There's no climbing back up that.");
   }
   m_travel.end();
@@ -403,10 +546,10 @@ void MazeState::useWayUp(const InputState &in) {
   Entrance &e = m_run.overworld().entrances()[i];
   const EntranceType type = e.type;
   if (!in.interact) {
-    m_uiManager.setPrompt(type == EntranceType::LIFT   ? "Press 'O' to take the lift up"
-                          : e.canPass()                ? "Press 'O' to climb up"
-                          : type == EntranceType::VENT ? "Press 'O' to force the vent open"
-                                                       : "Press 'O' to push the hatch open");
+    m_uiManager.setPrompt(type == EntranceType::LIFT   ? "Press E to take the lift up"
+                          : e.canPass()                ? "Press E to climb up"
+                          : type == EntranceType::VENT ? "Press E to force the vent open"
+                                                       : "Press E to push the hatch open");
     return;
   }
   switch (tryFromBelow(e, m_player, m_run.calendar.seasonCount(), m_run.streams.push)) {
@@ -414,7 +557,7 @@ void MazeState::useWayUp(const InputState &in) {
     m_uiManager.say("It's screwed shut. I'd need a screwdriver.");
     return;
   case TryResult::TOO_TIRED:
-    m_uiManager.say("I'm too worn out to push. I need to stand and rest.");
+    m_uiManager.say("I'm too worn out to push. I need to catch my breath.");
     return;
   case TryResult::PUSH_FAILED:
     m_uiManager.say("Argh! It won't give. I'll have to find another way out.");
@@ -468,6 +611,10 @@ void MazeState::handleInput(const InputState &in) {
   m_uiManager.handleInventoryInput(m_player, m_maze, in);
   m_uiManager.handleSlotNavigation(in);
 
+  const int selected = m_uiManager.getActiveHotbarSlot();
+  if (in.heal && !m_uiManager.isFullscreenMapOpen() &&
+      isHealing(m_player.getInventory()[selected].type))
+    m_player.consumeItem(selected);
   if (in.use) {
     if (m_uiManager.isFullscreenMapOpen()) {
       m_uiManager.closeFullscreenMap();
@@ -619,6 +766,8 @@ void MazeState::render(const InputState &in) {
   BeginMode2D(m_camera);
   m_renderer.render(m_maze, m_camera, m_canvas, m_player.getAreaState(),
                     m_renderSettings.showGenerationZones);
+  m_mobRenderer.bind(m_run.mobs, m_maze, m_player);
+  m_mobRenderer.drawFlat();
   // Everything that stands on the floor, drawn back to front by base Y. The
   // player is pushed first so that on an exact tie the furniture wins, as it
   // did under the old fixed layers.
@@ -631,7 +780,10 @@ void MazeState::render(const InputState &in) {
                               m_travel.liftDoors());
   m_entranceRenderer.collect(m_underworld, m_camera, m_player.getAreaState(),
                              m_drawQueue);
+  m_mobRenderer.collect(m_drawQueue);
   m_drawQueue.flush();
+  m_mobRenderer.drawBolts();
+  m_effects.draw();
   EndMode2D();
 
   // The flicker darkens by MULTIPLYING the scene by (1 - alpha), under the
@@ -651,6 +803,10 @@ void MazeState::render(const InputState &in) {
   if (m_renderSettings.flashlightEnabled &&
       m_player.getAreaState() == AreaState::CORRIDOR) {
     m_renderer.drawLightMask(m_canvas);
+    BeginMode2D(m_camera);
+    m_mobRenderer.drawEyes();
+    m_mobRenderer.drawBolts();
+    EndMode2D();
   }
   EndTextureMode();
   if (m_capture) {
@@ -698,7 +854,9 @@ void MazeState::render(const InputState &in) {
                                         m_totalTime);
   EndMode2D();
 
+  m_effects.drawHurt(m_player.vitals().health);
   drawBlackout(m_player, m_travel);
+  drawDying(m_dying);
 
   // Hand off UI rendering to UIManager, then the debug panel. ImGui must own
   // the last draw of the frame, so the overlay goes after the game UI.
@@ -763,6 +921,17 @@ void MazeState::snapshot(Telemetry &out) const {
         out.visibleItems.push_back({x, y, itemTypeId(item)});
       }
     }
+  }
+
+  out.kills = m_run.mobs.kills();
+  out.bolts = (int)m_run.mobs.bolts().size();
+  out.mobs.clear();
+  for (const Mob &mob : m_run.mobs.all()) {
+    const Vector2 d = Mobs::between(m_maze, m_camera.target, mob.body.pos);
+    if (std::abs(d.x) < m_canvas.width / 2.0f && std::abs(d.y) < m_canvas.height / 2.0f)
+      out.mobs.push_back({mobDef(mob.type).id, mobStateId(mob.state),
+                          m_maze.toGridX(mob.body.pos.x), m_maze.toGridY(mob.body.pos.y),
+                          mob.body.area == AreaState::ROOM, mob.health});
   }
 
   out.mazeWidth = m_maze.getWidth();

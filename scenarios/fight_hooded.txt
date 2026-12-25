@@ -1,0 +1,20 @@
+# The hooded one on seed 1: it calls up three shriekers, then throws fans of
+# bolts from a distance, and calls again until nine are flying.
+seed 1
+world maze
+spawn 245 84
+window 1280 720
+scale 1.5
+give BAT
+
+wait 90
+checkpoint summoning        # HOODED_ONE in WINDUP
+wait 60
+checkpoint flight           # SHRIEKERs about, and nothing else summoned
+wait 45
+checkpoint bolts            # "bolts" 3, or a WINDUP with a green glow
+wait 30
+checkpoint bolts_later
+wait 120
+checkpoint swarm            # sounds has hooded_summon, hooded_attack, flyer_*
+end

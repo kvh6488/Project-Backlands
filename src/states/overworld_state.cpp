@@ -1,5 +1,6 @@
 #include "core/window_state.hpp"
 #include "states/overworld_state.hpp"
+#include "states/death_state.hpp"
 #include "states/entrance_rules.hpp"
 #include "states/maze_state.hpp"
 #include "core/grid.hpp"
@@ -87,8 +88,9 @@ void OverworldState::updateCamera() {
                      std::floor(m_canvas.height / 2.0f)};
 }
 
-void OverworldState::update(float dt, const InputState &in) {
+void OverworldState::update(float dt, const InputState &pressed) {
   runDevClock(m_run, m_devPanel, false);
+  const InputState in = readInput(pressed);
 
   if (m_devPanel.triggerSwitchWorld()) {
     m_devPanel.clearSwitchWorld();
@@ -148,9 +150,14 @@ void OverworldState::update(float dt, const InputState &in) {
     updateTravel(dt);
   } else {
     handleInput(in);
-    m_player.update(m_world, dt, in,
-                    !m_uiManager.isInventoryOpen() &&
-                        !m_uiManager.isFullscreenMapOpen());
+    const bool free = !m_uiManager.isInventoryOpen() &&
+                      !m_uiManager.isFullscreenMapOpen() && m_dying < 0.0f;
+    const float s = m_renderSettings.blitScale;
+    fight(m_player, m_uiManager, in,
+          GetScreenToWorld2D({in.mouse.x / s, in.mouse.y / s}, m_camera), free, dt,
+          m_keptClick);
+    m_player.update(m_world, dt, in, free);
+    hearPlayer(m_run, dt);
     m_playerRenderer.update(dt, m_player);
   }
   // Polled either way, but no prints from someone climbing or falling.
@@ -167,7 +174,16 @@ void OverworldState::update(float dt, const InputState &in) {
   m_world.retainAround(px, py, kRetainChunks);
   m_world.prefetchAround(px, py, kPrefetchChunks, 1);
 
-  drainPlayerEvents();
+  answerPlayerEvents();
+  m_run.mood.surface = !m_player.vitals().dead();
+  if (m_player.vitals().dead()) {
+    if (m_dying < 0.0f)
+      m_run.sounds.push_back({"player_die"});
+    m_dying = std::max(0.0f, m_dying) + dt;
+    m_playerRenderer.setPose(dyingPose(m_dying));
+    if (m_dying >= kDyingSeconds)
+      requestState(std::make_unique<DeathState>(m_run, m_capture));
+  }
   m_totalTime += dt;
   m_uiManager.update(dt);
 }
@@ -251,8 +267,8 @@ void OverworldState::updateEntrances(const InputState &in) {
     const char *what = e.type == EntranceType::HATCH  ? "the hatch"
                        : e.type == EntranceType::VENT ? "the vent"
                                                       : "the lift";
-    m_uiManager.setPrompt(TextFormat(goesIn && unlocked ? "Press 'O' to go down %s"
-                                                        : "Press 'O' to open %s", what));
+    m_uiManager.setPrompt(TextFormat(goesIn && unlocked ? "Press E to go down %s"
+                                                        : "Press E to open %s", what));
     return;
   }
   e.discovered = true;
@@ -273,7 +289,7 @@ void OverworldState::updateEntrances(const InputState &in) {
     m_uiManager.say("Bolted shut. I'd need a screwdriver.");
     break;
   case TryResult::TOO_TIRED:
-    m_uiManager.say("I'm too worn out to pry this open. I need to stand and rest.");
+    m_uiManager.say("I'm too worn out to pry this open. I need to catch my breath.");
     break;
   case TryResult::OPENED:
     m_uiManager.say(e.type == EntranceType::HATCH ? "Got it. The stick is holding it open."
@@ -288,27 +304,46 @@ void OverworldState::updateEntrances(const InputState &in) {
   }
 }
 
-// The maze-side events need their own answer up here, or they would stay
-// raised and go off on the next trip down.
-void OverworldState::drainPlayerEvents() {
-  showPlayerEvents(m_player, m_uiManager);
-  m_player.pollEventMushroomFullTripStarted(); // the book needs a table
-  if (m_player.pollEventPassOutComplete()) {
-    m_uiManager.say("What a trip, where am I?"); // where he fell
+// Over a map the action key puts the map away; otherwise an entrance beside
+// him comes before whatever lies at his feet.
+InputState OverworldState::readInput(InputState in) const {
+  if (m_dying >= 0.0f)
+    return {};
+  if (m_uiManager.isFullscreenMapOpen()) {
+    in.use = in.use || in.action;
+    in.action = false;
   }
-  if (m_player.pollEventMapCrafted()) {
-    m_player.blankMap(m_player.getLastConsumedMapId());
-    m_uiManager.say("There's nothing to draw up here. I'll keep it blank.");
-  }
-  if (m_player.pollEventMapOpened()) {
-    m_uiManager.openFullscreenMap(m_player.getLastConsumedMapId());
+  const Vector2 pos = m_player.getPosition();
+  const int px = m_world.toGridX(pos.x), py = m_world.toGridY(pos.y);
+  const int near = m_world.entranceNear(px, py, 1);
+  return resolveAction(in, near >= 0, m_player, m_world);
+}
+
+void OverworldState::answerPlayerEvents() {
+  auto openMap = [&](int id) {
+    m_uiManager.openFullscreenMap(id);
     if (m_uiManager.isInventoryOpen())
       m_uiManager.toggleInventory();
-  }
-  if (m_player.pollEventMagicBookOpened()) {
-    m_uiManager.openFullscreenMap(-1);
-    if (m_uiManager.isInventoryOpen())
-      m_uiManager.toggleInventory();
+  };
+  for (PlayerEvent event : m_player.takeEvents()) {
+    switch (event) {
+    case PlayerEvent::PASSED_OUT:
+      m_uiManager.say("What a trip, where am I?"); // where he fell
+      break;
+    case PlayerEvent::MAP_CRAFTED:
+      m_player.blankMap(m_player.getLastConsumedMapId());
+      m_uiManager.say("There's nothing to draw up here. I'll keep it blank.");
+      break;
+    case PlayerEvent::MAP_OPENED:
+      openMap(m_player.getLastConsumedMapId());
+      break;
+    case PlayerEvent::BOOK_OPENED:
+      openMap(-1);
+      break;
+    default:
+      showPlayerEvent(event, m_uiManager);
+      break;
+    }
   }
 }
 
@@ -324,6 +359,10 @@ void OverworldState::handleInput(const InputState &in) {
   m_uiManager.handleInventoryInput(m_player, m_world, in);
   m_uiManager.handleSlotNavigation(in);
 
+  const int selected = m_uiManager.getActiveHotbarSlot();
+  if (in.heal && !m_uiManager.isFullscreenMapOpen() &&
+      isHealing(m_player.getInventory()[selected].type))
+    m_player.consumeItem(selected);
   if (in.use) {
     if (m_uiManager.isFullscreenMapOpen()) {
       m_uiManager.closeFullscreenMap();
@@ -385,6 +424,7 @@ void OverworldState::render(const InputState &in) {
   m_weatherRenderer.draw(m_world, m_run.calendar, m_camera, m_canvas, scale,
                          m_totalTime);
   drawBlackout(m_player, m_travel);
+  drawDying(m_dying);
   m_uiManager.render(m_player, m_world, m_itemRenderer, false, m_totalTime, in);
   m_devPanel.render(m_player, m_world, m_run.calendar, m_renderSettings,
                         m_uiManager.getUIScale());

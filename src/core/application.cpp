@@ -9,9 +9,9 @@
 
 
 Application::Application(const AppConfig &config)
-    : m_headless(config.headless),
+    : m_config(config), m_headless(config.headless),
       m_input(config.input ? config.input : &m_hardwareInput),
-      m_capture(config.capture), m_run(config.seed),
+      m_capture(config.capture), m_run(std::in_place, config.seed),
       m_uiManager(config.windowW, config.windowH),
       m_devPanel(config.devPanel ? config.devPanel : &m_noPanel) {
   // 0. main() has already armed the logger (it logs before we exist).
@@ -19,13 +19,13 @@ Application::Application(const AppConfig &config)
   // Warnings and errors still come through, so real failures (a texture that
   // did not load) remain visible.
   SetTraceLogLevel(LOG_WARNING);
-  debuglog::log("SEED", "%u  (%s)", m_run.seed,
+  debuglog::log("SEED", "%u  (%s)", m_run->seed,
                 config.seedNote ? config.seedNote : "unspecified");
-  debuglog::log("SEED", "reproduce with:  Backlands.exe --seed %u", m_run.seed);
+  debuglog::log("SEED", "reproduce with:  Backlands.exe --seed %u", m_run->seed);
   if (config.startDay >= 0) {
-    m_run.calendar.setDay(config.startDay, config.startHour);
-    debuglog::log("DEV", "clock starts on Day %d, %s", m_run.calendar.day(),
-                  seasonId(m_run.calendar.season()));
+    m_run->calendar.setDay(config.startDay, config.startHour);
+    debuglog::log("DEV", "clock starts on Day %d, %s", m_run->calendar.day(),
+                  seasonId(m_run->calendar.season()));
   }
   if (config.devPanel) {
     debuglog::log("DEV", "debug tools armed  (F1 toggles the panel)");
@@ -57,6 +57,11 @@ Application::Application(const AppConfig &config)
     UnloadImage(iconImage);
   }
 
+  if (!m_headless) {
+    m_sound.open();
+    m_music.open();
+  }
+
   // 2. The GL context exists now, so the debug panel can start ImGui
   m_devPanel->onWindowReady();
 
@@ -67,17 +72,42 @@ Application::Application(const AppConfig &config)
   // 3. Set Initial State
   for (const auto &[type, count] : config.give) {
     for (int i = 0; i < count; ++i)
-      m_run.player.addItem(type);
+      m_run->player.addItem(type);
   }
-  if (config.startWorld == StartWorld::OVERWORLD) {
-    m_currentState = std::make_unique<OverworldState>(
-        m_run, m_uiManager, *m_devPanel, m_capture, config.blitScale,
-        config.arrival);
-  } else {
-    m_currentState = std::make_unique<MazeState>(
-        m_run, m_uiManager, *m_devPanel, m_capture, config.blitScale,
-        config.arrival);
-  }
+  m_currentState = firstState(config.arrival);
+  m_currentState->onEnter();
+}
+
+std::unique_ptr<GameState> Application::firstState(Arrival arrival) {
+  if (m_config.startWorld == StartWorld::OVERWORLD)
+    return std::make_unique<OverworldState>(*m_run, m_uiManager, *m_devPanel, m_capture,
+                                            m_config.blitScale, arrival);
+  return std::make_unique<MazeState>(*m_run, m_uiManager, *m_devPanel, m_capture,
+                                     m_config.blitScale, arrival);
+}
+
+// The next seed follows from the last, so a chain of runs can be replayed. The
+// states hold references into the Run, so the old one must be gone first.
+void Application::hear() {
+  if (m_capture)
+    for (const SoundCue &cue : m_run->sounds)
+      ++m_heard[cue.name];
+  m_sound.play(m_run->sounds);
+  m_run->sounds.clear();
+  m_mix.update(kFixedDt, m_run->mood);
+  m_music.update(kFixedDt, m_mix);
+}
+
+void Application::beginNewRun() {
+  const unsigned int seed = rng::streamSeed(m_run->seed, rng::Stream::NEXT_RUN) | 1u;
+  m_currentState->onExit();
+  m_currentState.reset();
+  m_uiManager.reset();
+  m_run.emplace(seed);
+  if (m_config.startDay >= 0)
+    m_run->calendar.setDay(m_config.startDay, m_config.startHour);
+  debuglog::log("SEED", "new run: %u", seed);
+  m_currentState = firstState({});
   m_currentState->onEnter();
 }
 
@@ -116,19 +146,25 @@ int Application::run(const RunConfig &config) {
     // A click on the debug panel is the panel's, not the game's. Without this
     // gate a slider drag also placed items and picked up inventory.
     if (m_devPanel->wantsMouse()) {
-      in.mouseLeftPressed = false;
+      in.mouseLeftPressed = in.mouseLeftDown = false;
       in.mouseRightPressed = false;
+      in.wheel = 0; // it is scrolling the panel
     }
 
     if (m_currentState) {
       if (m_capture) {
         m_capture->beginTick(tick);
       }
+      m_run->mood = {};
       m_currentState->update(kFixedDt, in);
       m_currentState->render(in);
+      hear();
       if (m_capture) {
         Telemetry t;
         m_currentState->snapshot(t);
+        t.sounds = m_heard;
+        for (int i = 0; i < MusicMix::LAYERS; ++i)
+          t.music[MusicMix::kNames[i]] = m_mix.level((MusicMix::Layer)i);
         m_capture->endTick(tick, t);
       }
 
@@ -138,6 +174,10 @@ int Application::run(const RunConfig &config) {
       if (m_currentState->hasPendingTransition()) {
         if (m_currentState->wantsQuit()) {
           break; // ~Application calls onExit on the way out
+        }
+        if (m_currentState->wantsNewRun()) {
+          beginNewRun();
+          continue;
         }
         std::unique_ptr<GameState> next = m_currentState->takeNextState();
         m_currentState->onExit();

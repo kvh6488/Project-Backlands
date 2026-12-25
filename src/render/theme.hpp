@@ -29,6 +29,7 @@ inline constexpr Color mapZone = pal::accent[3];        // shifting-zone cells o
 inline constexpr Color mapPlayer = pal::accent[4];      // lavender dot, ringed in ground
 inline constexpr Color mapEntrance = pal::accent[5];    // a way up, on a drawn map
 inline constexpr Color mapHole = pal::brown[8];         // where a sinkhole drops you
+inline constexpr Color dust = pal::yellow[12];             // a slam, gathering and going
 inline constexpr Color radiationGlow = pal::green[6];   // barrel halos, additive; true green (accent lime reads yellow)
 
 // Overworld biome fills: the debug island map paints these (the surface

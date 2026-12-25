@@ -87,6 +87,8 @@ endif()
 # into states/ or core/ fails to compile here instead of quietly shipping.
 set(BACKLANDS_GAME_SOURCES
     src/core/application.cpp
+    src/audio/sound_player.cpp
+    src/audio/music_player.cpp
     src/world/maze.cpp
     src/world/underworld.cpp
     src/world/entrances.cpp
@@ -102,18 +104,23 @@ set(BACKLANDS_GAME_SOURCES
     src/world/island.cpp
     src/world/climate.cpp
     src/world/overworld.cpp
+    src/entities/body.cpp
+    src/entities/mobs.cpp
     src/entities/player.cpp
     src/items/item_database.cpp
     src/items/crafting_system.cpp
     src/render/maze_renderer.cpp
     src/render/player_renderer.cpp
     src/render/item_renderer.cpp
+    src/render/mob_renderer.cpp
+    src/render/hit_effects.cpp
     src/render/overworld_renderer.cpp
     src/render/step_effects.cpp
     src/render/entrance_renderer.cpp
     src/render/weather_renderer.cpp
     src/render/landmark_renderer.cpp
     src/states/state_common.cpp
+    src/states/death_state.cpp
     src/states/maze_state.cpp
     src/states/overworld_state.cpp
     src/ui/ui_manager.cpp
@@ -186,6 +193,7 @@ add_executable(BacklandsTests
     tests/test_run.cpp
     tests/test_entrances.cpp
     tests/test_weather.cpp
+    tests/test_mobs.cpp
 )
 target_link_libraries(BacklandsTests PRIVATE
     gtest_main

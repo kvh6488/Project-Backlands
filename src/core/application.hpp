@@ -1,5 +1,7 @@
 #pragma once
 
+#include "audio/music_player.hpp"
+#include "audio/sound_player.hpp"
 #include "core/capture.hpp"
 #include "core/input_state.hpp"
 #include "core/render_settings.hpp"
@@ -9,6 +11,7 @@
 #include "states/game_state.hpp"
 #include "states/run.hpp"
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -68,6 +71,14 @@ public:
   static constexpr float kFixedDt = 1.0f / 60.0f;
 
 private:
+  // The state a run begins in, as the config asks.
+  std::unique_ptr<GameState> firstState(Arrival arrival);
+  // Plays the tick's cues, empties the list, and moves the music along.
+  void hear();
+  // Throws the finished run away and starts the next, on a seed of its own.
+  void beginNewRun();
+
+  const AppConfig m_config;
   const bool m_headless;
   WindowState m_window; // its size, remembered between runs
 
@@ -76,9 +87,14 @@ private:
   HardwareInput m_hardwareInput;
   InputSource *m_input;
   CaptureSink *m_capture;
-  // Declared before every state so it outlives them: states borrow it.
-  Run m_run;
+  // Declared before every state so it outlives them: states borrow it. Always
+  // holds a run; optional only so that one can be replaced by the next.
+  std::optional<Run> m_run;
   UIManager m_uiManager;
+  SoundPlayer m_sound; // never opened when headless
+  MusicMix m_mix;
+  MusicPlayer m_music; // closes before m_sound, which owns the device
+  std::map<std::string, int> m_heard; // for the telemetry
   // m_devPanel points at the do-nothing m_noPanel unless the config supplied
   // one. Held here rather than by a state so that the panel, and F1, carry on
   // across state switches.

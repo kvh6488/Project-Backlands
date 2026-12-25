@@ -82,6 +82,9 @@ public:
   UIManager(int screenWidth, int screenHeight);
   ~UIManager();
 
+  // Back to how it was made, for a new run: nothing open, no maps drawn.
+  void reset();
+
   // Setup and input handling
   void update(float dt);
 
@@ -92,8 +95,8 @@ public:
   // book's map are maze furniture: they only appear when world.asMaze().
   void handleInventoryInput(Player &player, World &world, const InputState &in);
 
-  // Keyboard slot selection: arrows walk the open bag, number keys pick a
-  // hotbar slot while it is shut. Input phase, like handleInventoryInput.
+  // Slot selection: arrows walk the open bag, number keys
+  // and the mouse wheel pick a hotbar slot while it is shut. Input phase, like handleInventoryInput.
   void handleSlotNavigation(const InputState &in);
 
   // Renders the shipping UI: popups, inventory, cupboards and map overlays.
@@ -130,7 +133,7 @@ public:
     return false;
   }
 
-  // What the interact key would do here ("Press 'O' to ..."). Lasts one
+  // What the interact key would do here ("Press E to ..."). Lasts one
   // frame: the state sets it every tick it applies.
   void setPrompt(const std::string &text) { m_prompt = text; }
 
@@ -190,6 +193,8 @@ private:
   // which is also how a stack crosses between them.
   void applySlotClick(int index, bool isCupboardSlot, Player &player,
                       Maze *maze);
+  // Right click in a cupboard: as much of the stack as fits goes in the bag.
+  void takeFromCupboard(int index, Player &player, Maze &maze);
   void renderVitals(const Vitals &vitals, float scale, int screenW);
   void renderPopups(float scale, int screenW, int screenH, float totalTime);
   void generateMagicBookMap(Maze &maze);

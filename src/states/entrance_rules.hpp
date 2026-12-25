@@ -77,7 +77,7 @@ inline TryResult tryFromBelow(Entrance &e, Player &player, int season,
     return TryResult::NEEDS_SCREWDRIVER;
   if (!player.vitals().spend(Vitals::kPushStamina))
     return TryResult::TOO_TIRED;
-  player.vitals().hurt(Vitals::kPushDamage);
+  player.hurt(Vitals::kPushDamage, "a stuck hatch");
   if (rng::range(roll, 1, 100) <= kPushChance)
     return TryResult::GO_IN;
   e.jammedSeason = season;

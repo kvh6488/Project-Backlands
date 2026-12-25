@@ -1,6 +1,7 @@
 #pragma once
 
 #include "raylib.h"
+#include <map>
 #include <string>
 #include <vector>
 
@@ -78,6 +79,19 @@ struct Telemetry {
   int regenCount = 0;
   int radiationLevel = 0;      // at the player's cell; > 0 arms the flicker
   float radiationDarkness = 0; // the flicker overlay's alpha this tick
+
+  struct MobInfo {
+    std::string type, state;
+    int x = 0, y = 0;
+    bool inRoom = true;
+    float health = 0.0f;
+  };
+  std::vector<MobInfo> mobs; // on the canvas, seen or not
+  int kills = 0;
+  int bolts = 0; // in the air
+  std::map<std::string, int> sounds; // every cue left so far, and how often
+
+  std::map<std::string, float> music; // each layer's level, 0 to 1
 
   // --- overworld ---
   int worldSize = 0;                      // tiles across (square)

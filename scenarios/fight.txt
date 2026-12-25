@@ -1,0 +1,25 @@
+# A bone room on seed 1: the pale giant and its company, met with a bat. They
+# all charge, the giant winds up its slam in a marked circle, and standing
+# there long enough ends the run.
+seed 1
+world maze
+spawn 139 68
+window 1280 720
+scale 1.5
+give BAT
+
+wait 5
+checkpoint noticed          # everyone in the room is in NOTICE
+wait 40
+click 760 300
+wait 5
+checkpoint swing            # the bat part-way through its arc
+wait 100
+checkpoint brawl            # health under 1
+wait 800
+checkpoint dead             # "YOU DIED": areaState DEAD
+wait 60
+press E
+wait 5
+checkpoint again            # a new run on a new seed, health 1
+end

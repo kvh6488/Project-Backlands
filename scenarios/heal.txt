@@ -1,0 +1,21 @@
+# R eats the selected item if it heals, over half a second, and otherwise does
+# nothing. The radiated room on seed 1 takes the health to be given back.
+seed 1
+world maze
+spawn 240 100
+window 1280 720
+scale 1.5
+give BAT
+give MUSHROOM 2
+
+wait 100
+press R                     # slot 1 is the bat: nothing
+wait 10
+checkpoint bat_selected     # two MUSHROOMs still
+press 2
+press R
+wait 14
+checkpoint eating           # a green bar over his head, still two
+wait 30
+checkpoint eaten            # one left; sounds has player_eat 1
+end
