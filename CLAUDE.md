@@ -84,7 +84,7 @@ Artifacts land in `artifacts/<scenario>/<checkpoint>/` (gitignored). `--out <dir
 
 ### CI
 
-`.github/workflows/ci.yml` runs on every push to `main` and every pull request, on Linux: the unit tests and all scenarios in a plain build and again under AddressSanitizer + UBSan (MinGW ships neither runtime), plus a compile of the shipping configuration. `tools/run_scenarios.sh <build dir>` runs every scenario twice and fails if the two differ, which is how an unseeded roll gets caught.
+`.github/workflows/ci.yml` is started by hand, about once a phase (`gh workflow run CI`, or the Actions tab); pushing never starts it. On Linux it runs: the unit tests and all scenarios in a plain build and again under AddressSanitizer + UBSan (MinGW ships neither runtime), plus a compile of the shipping configuration. `tools/run_scenarios.sh <build dir>` runs every scenario twice and fails if the two differ, which is how an unseeded roll gets caught.
 
 ## Architecture
 

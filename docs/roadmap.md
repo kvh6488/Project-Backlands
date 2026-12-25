@@ -178,7 +178,7 @@ Between knots the line follows a periodic monotone cubic (PCHIP), so it never ov
 Structural work that Phase 6 depends on, from the 06-10-2026 architecture review. No new gameplay.
 - **Worlds live in `Run` (built).** `Run` owns the `Overworld` and the new `Underworld` (the `Maze` plus its generation and zone shifts), each built on first use. States borrow them, so a state switch destroys nothing. A shift needs no `MazeState`, so sleeping on the surface can trigger one.
 - **Per-system RNG streams (built).** `core/rng.hpp` derives an independent `mt19937` per system from the run seed: magic book, pass-out room, radiation flicker, and a fresh one for each maze shift. Existing seeds still generate the same mazes; what grows back after a shift changed once.
-- **Tooling hardening (built).** `-Wall -Wextra -Werror` on our code; ImGui and rlImGui pinned to commits; the game compiled once as `backlands_core`; `DebugOverlay` behind the `DevPanel` interface, with a `mingw-ship` preset that leaves out `dev/` and ImGui; a GitHub Actions workflow that runs the tests and every scenario, plain and under ASan + UBSan.
+- **Tooling hardening (built).** `-Wall -Wextra -Werror` on our code; ImGui and rlImGui pinned to commits; the game compiled once as `backlands_core`; `DebugOverlay` behind the `DevPanel` interface, with a `mingw-ship` preset that leaves out `dev/` and ImGui; a GitHub Actions workflow, started by hand, that runs the tests and every scenario, plain and under ASan + UBSan.
 
 ### Phase 6 — Two Worlds Connected
 The overworld ↔ maze round trip, and with it a playable core loop.

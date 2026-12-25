@@ -3,10 +3,10 @@
 # where the sanitizers are; the game itself ships from the MinGW presets.
 name: CI
 
+# Started by hand only, about once a phase: the Actions tab > CI > Run workflow,
+# or `gh workflow run CI`.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
