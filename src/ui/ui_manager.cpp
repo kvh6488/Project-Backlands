@@ -12,6 +12,10 @@ UIManager::UIManager(int screenWidth, int screenHeight)
 }
 
 UIManager::~UIManager() {
+  // Application's UIManager dies after CloseWindow, which already freed every
+  // texture along with the GL context. Unloading one then is a crash.
+  if (!IsWindowReady())
+    return;
   if (m_magicBookMapTexture.id != 0) {
     UnloadRenderTexture(m_magicBookMapTexture);
   }
